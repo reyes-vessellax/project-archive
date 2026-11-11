@@ -12,6 +12,10 @@ Reyes's 0.9.19 joined with JR's work of the same day.
   forward and back, and covers are scaled once instead of on every repaint.
 - **Queue rows in a small window:** a downloading row's progress bar and note shrink, and the note steps aside,
   before anything lands on the title. The "downloading · checking" note beside "Tracks" clips instead of overlapping.
+- **Readable in both modes:** a track's card opened inside one of Discover's dark era panels showed cream text on a
+  cream card in light mode; it now uses the card's own colours. Every page is checked for unreadable text in light
+  and dark mode by a test.
+- The Queue panel says "Downloading now" while a track downloads (rows keep the short DOWN tag).
 - **Connection panel** (Settings → Advanced): shows whether other people can reach you, with test, router page,
   Windows Firewall and port controls; a second way to open the port (NAT-PMP) when the router doesn't answer UPnP.
 - **Search:** every column can be dragged to size; an empty search says no results instead of "search was cancelled".
