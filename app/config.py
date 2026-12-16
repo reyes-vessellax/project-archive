@@ -10,7 +10,7 @@ from pathlib import Path
 # existing installs migrate; every visible use of the name reads this constant (window title, dialogs, engine, data folder).
 APP_NAME = "DigMart"
 APP_SLUG = "DigMart"                      # for file and artifact names that shouldn't carry a space
-APP_VERSION = "0.9.34"                     # keep in step with pyproject.toml; the build names the artifact with it
+APP_VERSION = "0.9.35"                     # keep in step with pyproject.toml; the build names the artifact with it
 try:                                      # CI writes app/_build.py with the run number: every push is a new version
     from ._build import BUILD as APP_BUILD  # type: ignore
 except ImportError:
@@ -47,6 +47,21 @@ def data_dir() -> Path:
                     return prev
                 break
     return current
+
+
+def bulk_dir(name: str) -> Path:
+    """Where a folder of audio (quarantine, the engine's downloads) lives. Windows: %LOCALAPPDATA%, because
+    %APPDATA% is the *roaming* profile and on managed PCs it's copied to the server at every sign-out. An install
+    that already keeps the folder in the roaming data folder carries on using it (the database holds paths into it).
+    Elsewhere, and whenever PROJECT_ARCHIVE_DATA is set: inside data_dir()."""
+    roaming = data_dir() / name
+    if sys.platform != "win32" or os.environ.get("PROJECT_ARCHIVE_DATA") or roaming.exists():
+        return roaming
+    local = os.environ.get("LOCALAPPDATA")
+    return Path(local) / APP_NAME / name if local else roaming
+
+
+BULK_FOLDERS = ("staging", "client")      # the folders bulk_dir() may move out of the roaming profile
 
 
 def default_library_dir() -> Path:
@@ -93,7 +108,7 @@ class Settings:
     soulseek_own_username: str = ""           # use the user's own Soulseek account (password in the credential store)
 
     def staging_root(self) -> Path:
-        return Path(self.staging_dir) if self.staging_dir else data_dir() / "staging"
+        return Path(self.staging_dir) if self.staging_dir else bulk_dir("staging")
 
     def downloads_dir(self) -> Path:
         """Where approved tracks land: one tidy folder inside the user's library, named after the app.

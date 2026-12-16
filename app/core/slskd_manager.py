@@ -21,7 +21,7 @@ import sys
 import time
 from pathlib import Path
 
-from ..config import APP_NAME, PREVIOUS_NAMES, Settings, data_dir
+from ..config import APP_NAME, PREVIOUS_NAMES, Settings, bulk_dir
 from ..media.tools import creation_flags
 from . import procs
 from .credentials import CredentialStore, new_api_key, new_password, new_soulseek_username
@@ -75,7 +75,7 @@ class SlskdManager:
                  instance_dir: Path | None = None, binary_dir=_AUTO):
         self.settings = settings
         self.creds = creds or CredentialStore()
-        self.instance_dir = instance_dir or data_dir() / "client"
+        self.instance_dir = instance_dir or bulk_dir("client")
         self.binary_dir: Path | None = bundled_slskd_dir() if binary_dir is _AUTO else binary_dir
         self.proc: subprocess.Popen | None = None
         self._log = None
@@ -196,9 +196,12 @@ class SlskdManager:
             old = int(pidfile.read_text().strip())
         except (OSError, ValueError):
             old = None
-        if old and old != os.getpid():
+        # the pid file can be stale (a reboot hands that number to any other program): check it's our engine first
+        if old and old != os.getpid() and procs.is_our_engine(old, ENGINE_NAMES, self.binary_dir):
             procs.kill_pid(old)
-        self.strays_ended = procs.kill_by_name(ENGINE_NAMES)
+        else:
+            old = None
+        self.strays_ended = procs.kill_by_name(ENGINE_NAMES, home=self.binary_dir)
         if old or self.strays_ended:
             time.sleep(1.0)                                  # let the server see the old session go
 

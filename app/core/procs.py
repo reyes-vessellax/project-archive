@@ -19,20 +19,80 @@ def _no_window() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 
 
-def kill_pid(pid: int) -> None:
+def kill_pid(pid: int, grace_s: float = 3.0) -> None:
+    """End one process: politely first (SIGTERM, so the engine can sign out), then for good."""
     try:
         if sys.platform == "win32":
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=20,
                            creationflags=_no_window())
-        else:
-            os.kill(pid, 9)
+            return
+        import signal
+        import time
+        os.kill(pid, signal.SIGTERM)
+        deadline = time.monotonic() + grace_s
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        os.kill(pid, signal.SIGKILL)
     except Exception:
         pass
 
 
-def kill_by_name(names: tuple[str, ...], keep_pid: int | None = None) -> int:
-    """End every process whose image name is one of ours. Returns how many we asked to end."""
-    n = 0
+def exe_path(pid: int) -> Path | None:
+    """The executable a running process was started from, or None when we can't tell (then we never touch it)."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.windll.kernel32
+            h = k32.OpenProcess(0x1000, False, pid)             # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return None
+            try:
+                buf, size = ctypes.create_unicode_buffer(32768), wintypes.DWORD(32768)
+                if not k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                    return None
+                return Path(buf.value)
+            finally:
+                k32.CloseHandle(h)
+        if sys.platform == "darwin":
+            import ctypes
+            lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+            buf = ctypes.create_string_buffer(4096)
+            n = lib.proc_pidpath(int(pid), buf, ctypes.c_uint32(4096))
+            return Path(buf.value.decode("utf-8", "replace")) if n > 0 else None
+        return Path(os.readlink(f"/proc/{pid}/exe"))
+    except Exception:
+        return None
+
+
+def is_our_engine(pid: int, names: tuple[str, ...], home: Path | None, generic: tuple[str, ...] = ("slskd",)) -> bool:
+    """True only for an engine WE run. Our branded names ("DigMart Engine", earlier names) are ours wherever they
+    live (an old install's engine counts). A plain "slskd" is ours only when it runs from our own engine folder:
+    a DJ running their own slskd next to the app must never be killed."""
+    exe = exe_path(pid)
+    if exe is None:
+        return False
+    stem = exe.name[:-4] if exe.name.lower().endswith(".exe") else exe.name
+    match = next((n for n in names if n.lower() == stem.lower()), None)
+    if match is None:
+        return False
+    if match.lower() not in {g.lower() for g in generic}:
+        return True
+    if home is None:
+        return False
+    try:
+        exe.resolve().relative_to(Path(home).resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _pids_named(names: tuple[str, ...]) -> list[int]:
+    pids: list[int] = []
     try:
         if sys.platform == "win32":
             for name in names:
@@ -42,17 +102,22 @@ def kill_by_name(names: tuple[str, ...], keep_pid: int | None = None) -> int:
                 for line in out.splitlines():
                     parts = [p.strip('"') for p in line.split('","')]
                     if len(parts) > 1 and parts[0].lower() == image.lower() and parts[1].isdigit():
-                        pid = int(parts[1])
-                        if pid != keep_pid:
-                            kill_pid(pid); n += 1
+                        pids.append(int(parts[1]))
         else:
             for name in names:
                 out = subprocess.run(["pgrep", "-x", name], capture_output=True, text=True, timeout=10).stdout
-                for p in out.split():
-                    if p.isdigit() and int(p) != keep_pid:
-                        kill_pid(int(p)); n += 1
+                pids += [int(p) for p in out.split() if p.isdigit()]
     except Exception:
         pass
+    return sorted(set(pids))
+
+
+def kill_by_name(names: tuple[str, ...], keep_pid: int | None = None, home: Path | None = None) -> int:
+    """End every engine of ours still running (see is_our_engine). Returns how many we asked to end."""
+    n = 0
+    for pid in _pids_named(names):
+        if pid not in (keep_pid, os.getpid()) and is_our_engine(pid, names, home):
+            kill_pid(pid); n += 1
     return n
 
 

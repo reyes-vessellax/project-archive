@@ -15,25 +15,20 @@ jobs:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
-      - name: Install FFmpeg (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Fetch the pinned FFmpeg (same checked build the app ships)
+        shell: bash
         run: |
-          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile ffmpeg.zip
-          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-dl
-          $bin = (Get-ChildItem ffmpeg-dl -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
-          echo $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Install FFmpeg (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ffmpeg
+          plat=$([ "$RUNNER_OS" = "Windows" ] && echo windows-x64 || echo macos-arm64)
+          python packaging/fetch_vendor.py "$plat"
+          echo "$GITHUB_WORKSPACE/vendor/ffmpeg" >> "$GITHUB_PATH"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest
+          pip install -r requirements.txt pytest==9.2.0
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
@@ -43,43 +38,19 @@ jobs:
     needs: test
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Stamp the build number (every push to main is a new version)
         shell: bash
         run: echo "BUILD = ${{ github.run_number }}" > app/_build.py
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
-      - name: Fetch FFmpeg to bundle
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile ffmpeg.zip
-          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-dl
-          $bin = (Get-ChildItem ffmpeg-dl -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
-          New-Item -ItemType Directory -Force vendor/ffmpeg | Out-Null
-          Copy-Item "$bin/ffmpeg.exe","$bin/ffprobe.exe" vendor/ffmpeg/
-          $lic = Get-ChildItem ffmpeg-dl -Recurse -Filter LICENSE.txt | Select-Object -First 1
-          if ($lic) { Copy-Item $lic.FullName vendor/ffmpeg/FFMPEG-LICENSE.txt }
-      - name: Fetch the Soulseek engine (slskd) to bundle
-        shell: pwsh
-        run: |
-          # the engine version lives in app/config.py (ENGINE_VERSION); see docs/ENGINE_UPDATES.md
-          $env:SLSKD_VERSION = (python -c "from app.config import ENGINE_VERSION; print(ENGINE_VERSION)")
-          if (-not $env:SLSKD_VERSION) { throw "ENGINE_VERSION not found in app/config.py" }
-          Invoke-WebRequest -Uri "https://github.com/slskd/slskd/releases/download/$env:SLSKD_VERSION/slskd-$env:SLSKD_VERSION-win-x64.zip" -OutFile slskd.zip
-          New-Item -ItemType Directory -Force vendor/slskd | Out-Null
-          Expand-Archive slskd.zip -DestinationPath vendor/slskd
-          if (-not (Test-Path vendor/slskd/slskd.exe)) { throw "slskd.exe not found after extraction" }
-          # Prompts show the executable's path, and users don't know what slskd is, so ship it under our name.
-          # (Its embedded description can't be edited: it is a .NET single-file bundle and resource editors
-          # corrupt it. The installer will add a named firewall rule instead; see docs/DECISIONS_AND_FLAGS.md.)
-          $name = (python -c "from app.config import APP_NAME; print(APP_NAME)")
-          Move-Item vendor/slskd/slskd.exe "vendor/slskd/$name Engine.exe"
-          if (-not (Test-Path "vendor/slskd/$name Engine.exe")) { throw "engine rename failed" }
+      - name: Fetch FFmpeg and the Soulseek engine (pinned + SHA-256 checked, packaging/vendor.lock.json)
+        run: python packaging/fetch_vendor.py windows-x64
       - name: Build
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+          pip install -r requirements.txt pyinstaller==6.22.3
           python packaging/build.py
       - name: Read version
         id: ver
@@ -98,7 +69,7 @@ jobs:
           $p = Start-Process -FilePath "dist/$name/$name.exe" -ArgumentList "--self-test" -Wait -PassThru
           if (Test-Path "dist/$name/self-test.log") { Get-Content "dist/$name/self-test.log"; Remove-Item "dist/$name/self-test.log" }
           if ($p.ExitCode -ne 0) { throw "self-test failed with exit code $($p.ExitCode)" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ steps.ver.outputs.slug }}-${{ steps.ver.outputs.version }}-Windows
           path: dist/${{ steps.ver.outputs.name }}/
@@ -127,7 +98,7 @@ jobs:
           if ($t.ExitCode -ne 0) { throw "installed app self-test failed: $($t.ExitCode)" }
           $u = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait -PassThru
           if ($u.ExitCode -ne 0) { throw "uninstall failed: $($u.ExitCode)" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: update-windows-setup        # "update-*": the release job attaches it, so testers get a normal installer
           path: dist/${{ steps.ver.outputs.name }}-${{ steps.ver.outputs.version }}-Setup.exe
@@ -136,7 +107,7 @@ jobs:
         shell: pwsh
         run: |
           Compress-Archive -Path "dist/${{ steps.ver.outputs.name }}" -DestinationPath "${{ steps.ver.outputs.slug }}-${{ steps.ver.outputs.version }}-windows-x64.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: update-windows
           path: ${{ steps.ver.outputs.slug }}-${{ steps.ver.outputs.version }}-windows-x64.zip
@@ -150,43 +121,22 @@ jobs:
         include:
           - runner: macos-latest   # Apple Silicon. (Intel runners are retired/never start; build Intel locally.)
             arch: AppleSilicon
-            ffmpeg_arch: arm64
-            slskd_arch: osx-arm64
+            vendor_platform: macos-arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Stamp the build number (every push to main is a new version)
         shell: bash
         run: echo "BUILD = ${{ github.run_number }}" > app/_build.py
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
-      - name: Fetch FFmpeg to bundle (static, ${{ matrix.arch }})
-        run: |
-          set -e
-          mkdir -p vendor/ffmpeg dl && cd dl
-          curl -fsSL -o ffmpeg.zip  "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${{ matrix.ffmpeg_arch }}/release/ffmpeg.zip"
-          curl -fsSL -o ffprobe.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${{ matrix.ffmpeg_arch }}/release/ffprobe.zip"
-          unzip -o -q ffmpeg.zip && unzip -o -q ffprobe.zip
-          cp ffmpeg ffprobe ../vendor/ffmpeg/ && chmod +x ../vendor/ffmpeg/ffmpeg ../vendor/ffmpeg/ffprobe
-          ../vendor/ffmpeg/ffmpeg -version | head -1
-          curl -fsSL -o ../vendor/ffmpeg/FFMPEG-LICENSE.txt "https://raw.githubusercontent.com/FFmpeg/FFmpeg/master/COPYING.GPLv3" || true
-      - name: Fetch the Soulseek engine (slskd) to bundle
-        run: |
-          set -e
-          # the engine version lives in app/config.py (ENGINE_VERSION); see docs/ENGINE_UPDATES.md
-          SLSKD_VERSION=$(python -c "from app.config import ENGINE_VERSION; print(ENGINE_VERSION)")
-          test -n "$SLSKD_VERSION"
-          mkdir -p vendor/slskd
-          curl -fsSL -o slskd.zip "https://github.com/slskd/slskd/releases/download/${SLSKD_VERSION}/slskd-${SLSKD_VERSION}-${{ matrix.slskd_arch }}.zip"
-          unzip -o -q slskd.zip -d vendor/slskd
-          test -f vendor/slskd/slskd || { echo "slskd binary not found"; ls -R vendor/slskd; exit 1; }
-          name=$(python -c "from app.config import APP_NAME; print(APP_NAME)")
-          mv vendor/slskd/slskd "vendor/slskd/$name Engine" && chmod +x "vendor/slskd/$name Engine"
+      - name: Fetch FFmpeg and the Soulseek engine (pinned + SHA-256 checked, packaging/vendor.lock.json)
+        run: python packaging/fetch_vendor.py ${{ matrix.vendor_platform }}
       - name: Build
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+          pip install -r requirements.txt pyinstaller==6.22.3
           python packaging/build.py
       - name: Sign ad hoc (lets macOS run it; first open is right-click → Open)
         run: |
@@ -223,14 +173,14 @@ jobs:
           "appcopy/$name.app/Contents/MacOS/$name" --self-test || code=$?
           cat "appcopy/$name.app/Contents/MacOS/self-test.log" 2>/dev/null || cat self-test.log 2>/dev/null || true
           exit ${code:-0}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ steps.ver.outputs.slug }}-${{ steps.ver.outputs.version }}-macOS-${{ matrix.arch }}
           path: ${{ steps.ver.outputs.slug }}-${{ steps.ver.outputs.version }}-macOS-${{ matrix.arch }}.dmg
           retention-days: 30
       - name: Make the update archive (keeps the app's links and permissions)
         run: ditto -c -k --keepParent "dist/${{ steps.ver.outputs.name }}.app" "${{ steps.ver.outputs.slug }}-${{ steps.ver.outputs.version }}-macos-arm64.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: update-macos
           path: |
@@ -247,13 +197,13 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
       - name: Stamp the build number
         run: echo "BUILD = ${{ github.run_number }}" > app/_build.py
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: update-*
           merge-multiple: true

@@ -420,6 +420,24 @@ def daily_order(tracks, day: int, salt: str):
 _LEAD_NO = re.compile(r"^\s*(?:[\[(]\s*[a-dA-D]?\d{1,3}\s*[\])]|0\d(?=\s))\s*")
 
 
+# "<record> - 01 <title>": the record's name and a zero-padded track number in front of the title
+_RECORD_NO = re.compile(r"^.*\s-\s+0\d\.?\s+(?=\S)")
+# ...but only when what's left is a song name: "Track - 09 Version" or "... - 01 Edit" left as "version"/"edit"
+# would make every such title by one artist the same song
+_MIXY = set("mix edit dub remix rmx version rework vip instrumental extended original club radio bootleg flip "
+            "acapella remaster remastered inch vocal short long full single album live demo intro outro".split())
+
+
+def _drop_record_no(title: str) -> str:
+    rest = _RECORD_NO.sub("", title)
+    if rest == title:
+        return title
+    ws = words(rest.lower())
+    if not ws or all(w in _MIXY or w.isdigit() for w in ws):
+        return title
+    return rest
+
+
 def _song_part(s: str) -> str:
     """Spelling-proof: "Can't", "Cant" and "Can-t" match, so do "'Silk'", "''Silk''" and "Silk"."""
     s = re.sub(r"['\u2018\u2019`\"]", "", s.lower())
@@ -434,6 +452,7 @@ def same_song(t) -> str:
     artist = _song_part(main_artist(artist)) or _song_part(artist)
     title = re.sub(r"[\(\[][^\(\)\[\]]*[\)\]]", " ", C.clean_part(t.title))   # innermost brackets first
     title = re.sub(r"[\(\[][^\(\)\[\]]*[\)\]]", " ", title)
+    title = _drop_record_no(title)                        # "Workshop 32 - 01 A1" is the song "A1"
     return f"{artist}|{_song_part(title) or _song_part(t.title)}"
 
 

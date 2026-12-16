@@ -44,7 +44,10 @@ class Account:
         return self.dj_name or self.name or self.email
 
 
-def _hash(password: str, salt: bytes | None = None, iterations: int = 200_000) -> str:
+ITERATIONS = 600_000            # OWASP's figure for PBKDF2-HMAC-SHA256; older hashes are upgraded at sign-in
+
+
+def _hash(password: str, salt: bytes | None = None, iterations: int = ITERATIONS) -> str:
     salt = salt or os.urandom(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
     return f"pbkdf2${iterations}${salt.hex()}${digest.hex()}"
@@ -57,6 +60,13 @@ def _verify(password: str, stored: str) -> bool:
         return hmac.compare_digest(candidate.hex(), digest)
     except (ValueError, AttributeError):
         return False
+
+
+def _iterations(stored: str) -> int:
+    try:
+        return int(stored.split("$")[1])
+    except (IndexError, ValueError, AttributeError):
+        return 0
 
 
 class AccountStore:
@@ -92,6 +102,9 @@ class AccountStore:
             raise AccountError("Email or password doesn't match.")
         if not a or a.email != email.strip().lower() or not _verify(password, a.password_hash):
             raise AccountError("Email or password doesn't match.")
+        if _iterations(a.password_hash) < ITERATIONS:          # made with fewer rounds: re-hash now we know it
+            a.password_hash = _hash(password)
+            self.save(a)
         return a
 
     def change_password(self, current: str, new: str) -> None:

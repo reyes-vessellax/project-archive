@@ -21,7 +21,11 @@ def test_engine_version_is_named_the_same_everywhere():
 
 def test_builds_read_the_version_instead_of_repeating_it():
     ci = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-    assert ci.count("from app.config import ENGINE_VERSION") == 2            # Windows and macOS jobs
+    # Windows and macOS jobs fetch the engine through fetch_vendor.py, which stops when the pinned lock's slskd
+    # version isn't app.config.ENGINE_VERSION (tests/test_audit_fixes.py checks the lock agrees)
+    assert "fetch_vendor.py windows-x64" in ci and "fetch_vendor.py ${{ matrix.vendor_platform }}" in ci
+    fv = (ROOT / "packaging/fetch_vendor.py").read_text(encoding="utf-8")
+    assert "from app.config import APP_NAME, ENGINE_VERSION" in fv and 'lock["slskd_version"] != ENGINE_VERSION' in fv
     assert not re.search(r'SLSKD_VERSION:\s*"', ci)                           # no hard-coded copy left
     build = (ROOT / "packaging/build.py").read_text(encoding="utf-8")
     assert "OPEN_SOURCE_NOTES" in build and "ENGINE_SOURCE_URL" in build     # the shipped README.txt carries the notes

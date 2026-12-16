@@ -120,11 +120,12 @@ class Discover:
                 pass
         data = None
         for attempt in range(6):
-            with self._lock:
-                wait = self._last[host] + _GAP[host] - self.clock()
-                if wait > 0:
-                    self.sleep(wait)
-                self._last[host] = self.clock()
+            with self._lock:                   # take the next slot for this host; wait for it outside the lock
+                now = self.clock()
+                at = max(now, self._last[host] + _GAP[host])
+                self._last[host] = at
+            if at > now:
+                self.sleep(at - now)
             try:
                 data = json.loads(self.fetch(url, 10.0).decode("utf-8", "replace"))
                 break

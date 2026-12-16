@@ -5,6 +5,8 @@ Safety model
   The app ships with the PUBLIC key and refuses any manifest whose signature doesn't verify, so whoever
   controls the download host still can't push code to users.
 - Each download must match the size and SHA-256 listed in the signed manifest.
+- The manifest carries a signed `issued_at` and is refused once older than MAX_MANIFEST_AGE_DAYS, so a host
+  can't replay an old (genuinely signed) manifest forever to keep users from hearing about newer versions.
 - https only; never downgrades; never installs while running. "Restart to update" hands over to a small
   script that waits for the app to exit, swaps the app, keeps the old copy as a backup, and starts the new
   one. The new version removes the backup once it has started cleanly (see `finish_pending`).
@@ -40,8 +42,27 @@ UPDATE_URL = os.environ.get("DIGMART_UPDATE_URL",
 PUBLIC_KEY_B64 = "FDru7AGMRiAKdgsnbzGQ5/97gcaQkHyYCdq+W37x1eE="
 
 
+MAX_MANIFEST_AGE_DAYS = 90       # CI signs a fresh manifest on every push to main
+
+
 class UpdateError(RuntimeError):
     pass
+
+
+def check_fresh(m: dict, now=None) -> None:
+    """Refuse a manifest with no signed date, from the future (beyond clock slack), or too old."""
+    from datetime import datetime, timedelta, timezone
+    now = now or datetime.now(timezone.utc)
+    try:
+        at = datetime.fromisoformat(str(m["issued_at"]).replace("Z", "+00:00"))
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+    except (KeyError, ValueError) as e:
+        raise UpdateError("The update list has no date, so it was ignored.") from e
+    if at > now + timedelta(days=2):
+        raise UpdateError("The update list is dated in the future; check this computer's clock.")
+    if now - at > timedelta(days=MAX_MANIFEST_AGE_DAYS):
+        raise UpdateError(f"The update list is older than {MAX_MANIFEST_AGE_DAYS} days, so it was ignored.")
 
 
 @dataclass
@@ -106,7 +127,7 @@ def _get(url: str, timeout: float = 15.0) -> bytes:
 
 
 def check(url: str = UPDATE_URL, fetch: Callable[[str], bytes] = _get, public_key_b64: str = PUBLIC_KEY_B64,
-          local_version: str = FULL_VERSION) -> Update | None:
+          local_version: str = FULL_VERSION, now=None) -> Update | None:
     """The newer update for this computer, or None. Raises UpdateError on a bad/forged manifest."""
     if not url or public_key_b64.startswith("REPLACE"):
         return None
@@ -115,6 +136,7 @@ def check(url: str = UPDATE_URL, fetch: Callable[[str], bytes] = _get, public_ke
     except Exception as e:                                           # noqa: BLE001 - offline etc.
         raise UpdateError(f"Couldn't reach the update server ({type(e).__name__}: {str(e)[:120]}).") from e
     m = verify_manifest(doc, public_key_b64)
+    check_fresh(m, now)
     if not is_newer(str(m.get("version", "0")), local_version):
         return None
     asset = (m.get("assets") or {}).get(platform_key())

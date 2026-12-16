@@ -363,7 +363,6 @@ class CoverArt(QWidget):
         p.fillRect(r, QColor(bg))
         p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.SmoothPixmapTransform)
         side = r.height()
-        c = r.center()
         # The centre circle of a record sleeve, dead centre of the square, with our mark inside it: the smiley's own
         # centre on the circle's centre (it sits at 49.3% across, 69% down the mark file, not the image's middle) and
         # scaled so the whole starburst stays inside the circle. The name ends above it, the title starts below it.
@@ -1095,7 +1094,7 @@ class DiscoverPage(QWidget):
             self._loading: set = set()
             self._pending: dict[str, int] = {}             # searches still to land, per row
         from ..core import rows as R
-        from ..core.eras import ERAS, STYLES
+        from ..core.eras import STYLES
         from ..core.eras import genre as find_genre
         self._day = day = date.today().toordinal()
         g = find_genre(self.era) if self.era else None
@@ -1938,7 +1937,7 @@ class DiscoverPage(QWidget):
         here = self.stack.currentWidget()
         if here is not self.find_view:
             self._history.append(("find", q, here))
-        self.find_note.setText(f"In Discover  ·  back takes you to where you were")
+        self.find_note.setText("In Discover  ·  back takes you to where you were")
         self.stack.setCurrentWidget(self.find_view)
 
     def back(self):

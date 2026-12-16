@@ -10,7 +10,7 @@ quarantine, gets a full-spectrum analysis, and earns a verdict before you decide
 > We surface evidence, not promises. A file is never labeled "authentic" or "verified lossless" —
 > the verdict is **Good**, **Have a look**, or **Broken**, with the receipts. You make the call.
 
-## What it does today (v0.5)
+## What it does today (v0.9)
 
 **Discover.** One search fans out across the network in waves, so results populate top-down while the
 long tail keeps arriving — consistently matching or beating the incumbent clients on result counts.
@@ -36,11 +36,22 @@ with the spectrogram and a built-in player (playhead crawls across the spectrum)
 API key are provisioned silently, the router is asked to open a port automatically, firewall prompts
 carry the app's name, and stray engine processes from earlier sessions are reclaimed on start.
 
-**Polish.** Light and dark themes (Sora + IBM Plex Mono), a first-run tour, smooth momentum scrolling,
+**Polish.** Light and dark themes (Poppins, Open Sans + IBM Plex Mono), a first-run tour, smooth momentum scrolling,
 a start-up screen that lights each step as it completes, local accounts with sign-up / sign-in, and a
 Settings → Advanced escape hatch (logs, port status, start fresh).
 
-Everything runs on the user's machine. No uploads, no servers, no telemetry.
+Audio never leaves the user's machine: every check, the spectrum, BPM and key run locally, and there is no
+telemetry and no DigMart server. What does go out, and to whom:
+
+| What | Where | When |
+|---|---|---|
+| Artist + title (never audio, never your name) | Deezer, MusicBrainz / Cover Art Archive, iTunes | Cover art, label, genre, year for a checked track. Off with Settings → *online lookup*. |
+| Artist, label and release names | MusicBrainz, Discogs, ListenBrainz | Discover's crates and "similar artists". Discover is an online feature and doesn't follow the lookup switch. |
+| A playlist link you paste | Spotify, Apple Music, YouTube, SoundCloud | Batch reads the track names from the public page (titles only, never media). |
+| A version check | GitHub Releases | A minute after start and every 6 h (signed manifest; see `app/core/updater.py`). |
+| Searches, downloads and (if you leave it on) your shared folder | the Soulseek network, through the bundled engine | Whenever you search or download. |
+
+Requests to MusicBrainz and Discogs are spaced to their published rate limits app-wide (`app/core/net.py`).
 
 ## Platforms
 
@@ -55,7 +66,7 @@ Builds are published as artifacts on **Actions → Test and build → latest gre
 
 ## Architecture (one paragraph)
 
-Python 3.13 + PySide6 front end; a service layer owning a SQLite state machine
+Python 3.13 (what CI builds and ships; 3.12+ works from source) + PySide6 front end; a service layer owning a SQLite state machine
 (DISCOVERED → QUEUED → STAGING → ANALYZING → READY_FOR_REVIEW → PROMOTED / REJECTED); a media layer on
 bundled FFmpeg/FFprobe and NumPy for decoding, spectral analysis, and rendering; and a pluggable
 **source adapter** contract behind which the bundled P2P engine (and, later, store integrations) live.
@@ -69,7 +80,7 @@ app/
   storage/     SQLite schema + migrations
   ui/          theme, widgets, pages, onboarding, tour, library, settings
 packaging/     PyInstaller build, icon generation, folder tidy
-tests/         100+ tests on synthetic audio and a behaviourally faithful fake engine
+tests/         360+ tests on synthetic audio and a behaviourally faithful fake engine
 ```
 
 ## Roadmap to 1.0
@@ -83,8 +94,9 @@ hosted accounts, one-click diagnostic reports, installers, signing and notarizat
 
 ```
 pip install -r requirements.txt pytest
-python -m pytest -q          # ~100 tests, ~50 s
+python -m pytest -q          # ~360 tests, ~4 min (QT_QPA_PLATFORM=offscreen for a headless run)
 python -m app                # run from source (needs FFmpeg on PATH)
+python packaging/fetch_vendor.py macos-arm64   # or windows-x64: the pinned, SHA-256-checked FFmpeg + engine
 python packaging/build.py    # local packaged build
 ```
 
@@ -102,7 +114,7 @@ Special thanks to the **slskd** team. DigMart's download engine is [slskd](https
 | Component | Version | Licence | Source |
 |---|---|---|---|
 | slskd (ships as *DigMart Engine*) | 0.26.2 | AGPL-3.0, copy at `vendor/engine/LICENSE` | <https://github.com/slskd/slskd/tree/0.26.2> |
-| FFmpeg / FFprobe | latest GPL build at build time | GPL-3.0, copy at `vendor/ffmpeg/FFMPEG-LICENSE.txt` | <https://github.com/FFmpeg/FFmpeg> (builds: <https://github.com/BtbN/FFmpeg-Builds>) |
+| FFmpeg / FFprobe | pinned in `packaging/vendor.lock.json` (9.0.2) | GPL-3.0, copy at `vendor/ffmpeg/FFMPEG-LICENSE.txt` | <https://github.com/FFmpeg/FFmpeg> (builds: Windows <https://github.com/GyanD/codexffmpeg>, macOS <https://ffmpeg.martin-riedl.de>) |
 | PySide6 (Qt for Python) | see `requirements.txt` | LGPL-3.0 | <https://code.qt.io/cgit/pyside/pyside-setup.git/> |
 | NumPy, Mutagen, yt-dlp | see `requirements.txt` | BSD-3-Clause, GPL-2.0-or-later, Unlicense | their project pages |
 
