@@ -24,6 +24,7 @@ review before Project Archive ships to anyone outside the team. Keep this curren
 | D15 | The firewall prompt: the engine ships as `Project Archive Engine.exe` (path shows our name), but its embedded description still says slskd because a .NET single-file bundle can't have its resources edited. The real fix is the installer adding a Windows Firewall rule named "Project Archive" at install time, so no prompt ever appears. Scheduled with the installer + code-signing work. | 9.1 |
 | D14 | First-run setup (library folder + sharing) is the in-app half of sign-up; the account/sign-up pages come in 0.3. | — |
 | D13 | Paid service: the app will have its own account system and license check on the website. Audio analysis stays fully local; the only thing the app will phone home for is the license. Not built yet. | 1.3 "no account system" (MVP only) |
+| D18 | 2026-12-15: library sharing stays **on by default** for new users (Reyes), confirming D9: sharing accounts get served first, so users get more songs; accounts that share nothing sit at "Queued, Remotely". Audit 2026-11-18 #8 closed as decided. Flag F4 (attorney) still to review this default and its wording. | F4 "default-off" |
 
 ## ⚑ Attorney flags (for the EULA and privacy policy)
 
