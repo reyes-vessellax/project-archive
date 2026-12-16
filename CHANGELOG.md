@@ -4,6 +4,33 @@ All notable changes to DigMart (formerly Pied Piper, DEADWAX, Project Archive). 
 The product name is the `APP_NAME` constant in `app/config.py`; when the final name is chosen, that
 one line changes and this file gets a note.
 
+## 0.9.35 (2026-11-18) — audit fixes (docs/audits/AUDIT_2026-11-18.md)
+
+- **Builds bundle only checked binaries.** FFmpeg (9.0.2) and the engine (slskd 0.26.2) are pinned by exact URL and
+  SHA-256 in `packaging/vendor.lock.json`; CI fetches them with `packaging/fetch_vendor.py` and stops on any mismatch
+  (it used to take FFmpeg's rolling "latest", unchecked). numpy, keyring, PyInstaller and the GitHub Actions are pinned too.
+- **Starting DigMart never ends someone else's program.** It used to end every process called `slskd` (a DJ's own
+  slskd included) and whatever program had inherited the old engine's process number after a restart. Now only an
+  engine of ours is ended, checked by its real file path, and politely first.
+- **"You may already have this" finds every Library track,** however many previews and deletes came since (it only
+  looked at the newest 5,000 entries of any kind), and no longer rebuilds on the UI thread at every download tick.
+- **A preview can't take a real download's file.** A preview and a download of the same file name no longer run at
+  once: the download waits for the preview to step aside, and the preview says the track is downloading.
+- **MusicBrainz and Discogs are asked at their published pace** app-wide (tag lookups during parallel checks used to
+  go faster than MusicBrainz allows, and the refused answers left label/genre empty).
+- **One song once, without merging different songs:** "Workshop 32 - 01 A1" is still "A1", but "Song (2009 - 01 Edit)"
+  and "Track - 09 Version" are no longer read as songs called "edit" and "version".
+- **Library** doesn't re-read every track on each download tick and no longer stops at 5,000 tracks;
+  **Clear finished** clears them all, not the newest 500.
+- **Updates:** the signed update list now carries its date, and apps ignore one older than 90 days.
+- **Windows:** new installs keep quarantine and the engine's downloads in `%LOCALAPPDATA%` (not the roaming profile).
+- **Account:** passwords are hashed with 600,000 PBKDF2 rounds (was 200,000); older hashes upgrade at the next sign-in.
+- Background failures that were silently ignored now leave a line in `app.log`; README says what leaves the computer.
+- **Settings → Look up cover art, label, genre and year online:** the switch the README promised now exists (it was only
+  in the settings file). Off: only the file's own tags are used.
+- **Website** in `site/` (home, Privacy, Open source), published to GitHub Pages by `.github/workflows/pages.yml`.
+  Website edits never build or ship a new app version.
+
 ## 0.9.34 (2026-11-12) — duplicates in Discover and For you, again
 
 - **Fix: one song still showed up several times.** 0.9.24 only caught track numbers like "01." and "A1 -". Real rows

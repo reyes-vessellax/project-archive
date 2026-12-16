@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DigMart: every track checked before it hits your crates</title>
+<meta name="description" content="DigMart finds tracks, checks every file for fakes and faults, measures BPM and key, and only then lets it into your DJ library. Free for Windows and macOS.">
+<meta property="og:title" content="DigMart: every track checked before it hits your crates">
+<meta property="og:description" content="Find it, check it, keep it. Fake-320 and broken-file detection, BPM, key and club checks, Rekordbox export.">
+<meta property="og:image" content="img/discover.jpg">
+<link rel="icon" href="img/favicon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="img/icon.png" alt="">DigMart</a>
+    <nav>
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn primary" href="#download">Download</a>
+  </div>
+</header>
+
+<main>
+<div class="mast">
+  <div class="wrap grid">
+    <div>
+      <span class="tag red">Audio pre-flight for DJs</span>
+      <h1>Nothing hits your crates unchecked<span class="dot">.</span></h1>
+      <p class="lead">DigMart finds the track, downloads it into quarantine, and checks the whole file: real bitrate,
+        full play-through, club-readiness, BPM and key. You see the evidence and decide what goes in your library.</p>
+      <div class="ctas">
+        <a class="btn primary" href="#download">Download free</a>
+        <a class="btn" href="#how">See how it works</a>
+      </div>
+      <p class="note">Windows 10/11 · macOS on Apple Silicon · Audio never leaves your computer</p>
+    </div>
+
+    <div class="verdicts" aria-label="Example: a real 320 next to a fake one">
+      <div class="spec">
+        <header><b>Dance It Out · MP3 320</b><span class="grade good">Good</span></header>
+        <div class="bars"><div class="fill" style="top: 8%"></div><div class="cut" style="top: 8%"><span>20.2 kHz</span></div></div>
+        <footer>Sound reaches 20 kHz. Plays all the way through.</footer>
+      </div>
+      <div class="spec">
+        <header><b>Dance It Out · "MP3 320"</b><span class="grade look">Have a look</span></header>
+        <div class="bars"><div class="fill" style="top: 24%"></div><div class="cut" style="top: 24%"><span>16.8 kHz</span></div></div>
+        <footer>Stops at 16.8 kHz: probably a 128 dressed up as a 320.</footer>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section id="how">
+  <div class="wrap">
+    <div class="sechead"><h2>Find it. Check it. Keep it.</h2><span class="tag">How it works</span></div>
+    <ol class="steps">
+      <li><span class="n">01</span><h3>Find</h3><p>Search an artist, track or label. Results arrive top-down, fastest sources first, with plain waits: "Ready now", "Short wait".</p></li>
+      <li><span class="n">02</span><h3>Quarantine</h3><p>The file downloads into a sealed folder. Never straight into your library.</p></li>
+      <li><span class="n">03</span><h3>Check</h3><p>Real format vs. the file name, bitrate, a spectrum with a cut-off detector, full decode, club checks, BPM and key.</p></li>
+      <li><span class="n">04</span><h3>Decide</h3><p>Download to Library, Download anyway, or Delete. Kept files are tagged for Rekordbox and never overwrite anything.</p></li>
+    </ol>
+
+    <div class="words">
+      <div class="word good"><b>Good</b><p>Nothing to worry about.</p></div>
+      <div class="word look"><b>Have a look</b><p>Something's off, like a low cut-off. Here's the spectrum; your call.</p></div>
+      <div class="word noclub"><b>No club</b><p>Sounds fine, but badly out of phase or your decks can't load it.</p></div>
+      <div class="word broken"><b>Broken</b><p>Won't play through, or isn't audio at all.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <div class="sechead"><h2>Built for diggers</h2><span class="tag">Features</span></div>
+
+    <div class="feature">
+      <div class="copy">
+        <span class="tag">Discover</span>
+        <h3>Your next record, already checked</h3>
+        <p>The Dig picks tracks from the artists and labels you already play, finds who's sharing them, and lets you preview before you download.</p>
+        <ul>
+          <li>"For you" rows from your own library</li>
+          <li>Preview plays from the drop</li>
+          <li>Lossless and ready-now copies first</li>
+        </ul>
+      </div>
+      <img class="shot" src="img/discover.jpg" alt="DigMart Discover page with the Dig the crate panel and For you row" loading="lazy">
+    </div>
+
+    <div class="feature flip">
+      <div class="copy">
+        <span class="tag">Queue</span>
+        <h3>Evidence, not promises</h3>
+        <p>Every file gets a verdict with the receipts: BPM, key in Camelot, length, true format and sample rate, and what each check found.</p>
+        <ul>
+          <li>Five checks run at once; the rest wait their turn</li>
+          <li>Stalled downloads retry by themselves</li>
+          <li>"You may already have this" before you download twice</li>
+        </ul>
+      </div>
+      <img class="shot" src="img/queue.jpg" alt="DigMart Queue with a checked track: BPM 123, key 11A, FLAC, Good" loading="lazy">
+    </div>
+
+    <div class="feature">
+      <div class="copy">
+        <span class="tag">Library</span>
+        <h3>Straight into Rekordbox</h3>
+        <p>Everything you keep, with BPM, key and "mixes with" filters, crates, and a player.</p>
+        <ul>
+          <li>Export to Rekordbox: rekordbox.xml and USB</li>
+          <li>Find upgrades: better copies of tracks you own</li>
+          <li>Rekordbox-ready tags, never overwriting yours</li>
+        </ul>
+      </div>
+      <img class="shot" src="img/library.jpg" alt="DigMart Library with BPM, key and format columns and an open track" loading="lazy">
+    </div>
+
+    <div class="feature flip">
+      <div class="copy">
+        <span class="tag">Batch &amp; Wishlist</span>
+        <h3>A whole playlist in one go</h3>
+        <p>Paste a Spotify, Apple Music, YouTube or SoundCloud playlist link, a track list, or a CSV. DigMart searches each track at a safe pace and checks every file it brings back.</p>
+        <ul>
+          <li>Each playlist keeps its own folder</li>
+          <li>Wishlist: standing searches that wait for a good copy</li>
+          <li>Only track names are read from links, never media</li>
+        </ul>
+      </div>
+      <div class="batchmock shot" aria-label="Example batch: a pasted playlist with each track's progress">
+        <div class="paste"><span>https://open.spotify.com/playlist/…</span><b>Add playlist</b></div>
+        <div class="bhead"><b>Warehouse Classics</b><span class="tag">8 tracks · 5 kept · 2 checking · 1 not found</span></div>
+        <ul>
+          <li><span>Marshall Jefferson – Move Your Body</span><em class="g">Good · FLAC</em></li>
+          <li><span>Phuture – Acid Tracks</span><em class="g">Good · WAV</em></li>
+          <li><span>Kerri Chandler – Rain</span><em class="g">Good · 320</em></li>
+          <li><span>Fast Eddie – Yo Yo Get Funky</span><em class="l">Have a look · 320</em></li>
+          <li><span>Ron Trent – Altered States</span><em class="c">Checking…</em></li>
+          <li><span>Royal House – Can You Party</span><em class="c">Searching…</em></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="download">
+  <div class="wrap">
+    <div class="sechead"><h2>Download DigMart</h2><span class="tag">Free · Beta</span></div>
+    <div class="dl">
+      <div class="dlcard">
+        <h3>Windows</h3>
+        <p>Windows 10 or 11, 64-bit. Installs for your user only; no admin needed.</p>
+        <a class="btn primary" id="dl-win" href="https://github.com/reyes-vessellax/project-archive/releases/latest">Download for Windows <small>.exe</small></a>
+        <p class="first">First run: if Windows shows "Windows protected your PC", click More info, then Run anyway. It only asks once.</p>
+      </div>
+      <div class="dlcard">
+        <h3>macOS</h3>
+        <p>Apple Silicon (M1 and later). Open the .dmg and drag DigMart to Applications.</p>
+        <a class="btn primary" id="dl-mac" href="https://github.com/reyes-vessellax/project-archive/releases/latest">Download for Mac <small>.dmg</small></a>
+        <p class="first">First run: right-click DigMart in Applications and choose Open, then Open again. It only asks once.</p>
+      </div>
+    </div>
+    <p id="version">Latest version from GitHub Releases. DigMart updates itself after that.</p>
+  </div>
+</section>
+
+<section id="faq" class="faq">
+  <div class="wrap">
+    <div class="sechead"><h2>Questions</h2><span class="tag">FAQ</span></div>
+    <details><summary>Where does the music come from?</summary>
+      <p>Search goes out over the Soulseek peer-to-peer network, through a download engine that comes built in. You don't need a Soulseek account; DigMart sets one up for you, or you can use your own under Settings → Advanced. Only download music you have the right to download.</p></details>
+    <details><summary>Does DigMart share my music?</summary>
+      <p>Yes, by default it shares your library folder back to the network, because people who share get served first and you'll get more tracks. You can turn it off on the first-run screen or any time in Settings. Only share music you have the right to share.</p></details>
+    <details><summary>Can DigMart tell me a file is genuine lossless?</summary>
+      <p>No tool can promise that, and DigMart doesn't. It shows you the evidence (the spectrum, where the sound stops, whether it plays through, how your decks will handle it) and gives a verdict: Good, Have a look, No club or Broken. You make the call.</p></details>
+    <details><summary>Does my audio get uploaded anywhere?</summary>
+      <p>No. Every check, the spectrum, BPM and key run on your computer. DigMart has no server and no tracking. It looks up cover art and labels by artist and title only. See <a href="privacy.html">Privacy</a> for exactly what goes where.</p></details>
+    <details><summary>Does it work with Rekordbox, Serato or Traktor?</summary>
+      <p>Rekordbox: yes. Export to Rekordbox writes a rekordbox.xml (BPM, key, label, year, cue points) or a USB. Kept files carry standard BPM and key tags, which Serato and Traktor read too.</p></details>
+    <details><summary>Why does my computer warn me the first time?</summary>
+      <p>The beta isn't code-signed by Apple or Microsoft yet. The Download section above shows the one-time click to open it.</p></details>
+    <details><summary>It says "Having trouble connecting". What now?</summary>
+      <ul>
+        <li>Check you're online; DigMart reconnects by itself when the network comes back.</li>
+        <li>Open Settings → Advanced → Connection to see the port and status.</li>
+        <li>Still stuck? Settings → Send a report gathers the logs into a zip you can send us.</li>
+      </ul></details>
+    <details><summary>How much does it cost?</summary>
+      <p>DigMart is free while it's in beta.</p></details>
+  </div>
+</section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <img src="img/icon.png" alt="" width="28" height="28">
+    <span>DigMart</span>
+    <a href="privacy.html">Privacy</a>
+    <a href="open-source.html">Open source</a>
+    <a href="https://github.com/reyes-vessellax/project-archive/releases">All releases</a>
+    <span class="spacer">Built with slskd and FFmpeg. Thanks.</span>
+  </div>
+</footer>
+
+<script>
+// Point the download buttons straight at the latest installer; the Releases page stays as the fallback.
+fetch("https://api.github.com/repos/reyes-vessellax/project-archive/releases/latest")
+  .then(r => r.ok ? r.json() : Promise.reject(r.status))
+  .then(rel => {
+    const pick = re => (rel.assets || []).find(a => re.test(a.name));
+    const win = pick(/-Setup\.exe$/i), mac = pick(/macOS-AppleSilicon\.dmg$/i);
+    if (win) document.getElementById("dl-win").href = win.browser_download_url;
+    if (mac) document.getElementById("dl-mac").href = mac.browser_download_url;
+    const v = (rel.tag_name || "").replace(/^v/, "");
+    const d = rel.published_at ? new Date(rel.published_at).toLocaleDateString(undefined, {day: "numeric", month: "long", year: "numeric"}) : "";
+    if (v) document.getElementById("version").textContent = `Version ${v}${d ? " · " + d : ""}. DigMart updates itself after that.`;
+  })
+  .catch(() => {});
+</script>
+</body>
+</html>

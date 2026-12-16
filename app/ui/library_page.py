@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, QUrl, Qt, Signal
@@ -174,7 +173,13 @@ class LibraryPage(QWidget):
         if not getattr(self, "_np_hooked", False):
             from .player import Player
             Player.get().changed.connect(self._mark_playing); self._np_hooked = True
-        jobs = self.svc.db.jobs(states=(J.PROMOTED,), limit=5000)
+        db = self.svc.db
+        # refresh() fires on every download poll: a cheap check first, the full read only when jobs really changed
+        quick = (db.library_version(), db.shape_version()) if hasattr(db, "shape_version") else None
+        if quick is not None and quick == getattr(self, "_quick", None) and getattr(self, "_key", None) is not None:
+            return
+        self._quick = quick
+        jobs = db.jobs(states=(J.PROMOTED,), limit=100_000)          # the whole library, like every other library view
         key = tuple((j["id"], j.get("final_path"), j.get("updated_at")) for j in jobs)
         if key == getattr(self, "_key", None):
             return                                           # nothing changed: don't rebuild (that closed the drop-down)
@@ -568,7 +573,7 @@ class LibraryPage(QWidget):
             w = self.checks_host.takeAt(0).widget()
             if w:
                 w.hide(); w.deleteLater()      # hidden now: no ghost rows painted over the new ones
-        from .widgets import club_badges, club_heading
+        from .widgets import club_badges
         club = (a.get("club") or {}).get("checks") or []
         rows = sorted(a.get("checks", []), key=lambda c: {"FAIL": 0, "WARN": 1, "PASS": 2}.get(c["status"], 3))
         rows += [None] + sorted(club, key=lambda c: {"FAIL": 0, "WARN": 1, "PASS": 2}.get(c["status"], 3)) if club else []

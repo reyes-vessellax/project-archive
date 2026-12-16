@@ -5,7 +5,6 @@ and dynamic properties (e.g. `tag="Good"`) and the stylesheet does the rest.
 """
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 from PySide6.QtGui import QFontDatabase

@@ -7,12 +7,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QStackedWidget, QWidget
+from PySide6.QtWidgets import QCheckBox, QFileDialog, QLabel, QLineEdit, QSizePolicy, QWidget
 
 from ..config import APP_NAME
 from ..core.account import AccountError
 from ..core.service import ArchiveService
-from .widgets import CurrentStack, button, hbox, label, rule, set_tag, vbox
+from .widgets import CurrentStack, button, hbox, label, set_tag, vbox
 
 STEPS = ("Account", "Your library", "Ready")
 
@@ -255,7 +255,7 @@ class _LoaderMark(QWidget):
 
     def paintEvent(self, e):
         import math
-        from PySide6.QtCore import QPointF, QRectF
+        from PySide6.QtCore import QRectF
         from PySide6.QtGui import QColor, QPainter, QPen
         p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.SmoothPixmapTransform)
         s = self.SIZE; ring = QRectF(6, 6, s - 12, s - 12)

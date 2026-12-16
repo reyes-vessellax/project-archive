@@ -22,7 +22,7 @@ from typing import Callable
 
 from ..adapters.base import Candidate, ConnectorError, ConnectorStatus, SearchResult, SourceAdapter, Transfer
 from ..config import APP_NAME, Settings, data_dir
-from ..storage.db import Database, now
+from ..storage.db import Database
 from . import jobs as J
 from .analyzer import analyze, sha256_file
 from .rules import FAIL, WARN
@@ -71,6 +71,20 @@ def looks_like_ad_bot(user: str) -> bool:
     return bool(user) and bool(_BOT_USER.search(user.strip()))
 
 
+def _log_problem(where: str, e: BaseException) -> None:
+    """Background work that may fail without bothering the user still leaves a line in app.log for support."""
+    try:
+        with open(data_dir() / "app.log", "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now().isoformat(timespec='seconds')} {where}: {type(e).__name__}: {str(e)[:300]}\n")
+    except Exception:
+        pass
+
+
+def _remote_name(remote_path: str) -> str:
+    """The file name a peer's path ends in ("@@x\\Music\\Track.mp3" -> "Track.mp3"): what the engine saves it as."""
+    return (remote_path or "").replace("\\", "/").split("/")[-1]
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -82,11 +96,17 @@ class ArchiveService:
         self.db = Database(db_path or data_dir() / "archive.db")
         try:
             self.db.prune_cache()                              # stale lookups don't pile up in the database
-        except Exception:
-            pass
+        except Exception as e:
+            _log_problem("prune cache", e)
         from .searching import Budget
         self.search_budget = Budget()     # one bucket: the user's searches, Batch and the Wishlist
         self._pv_lock, self._pv_bg_cancel = threading.Lock(), False     # one preview at a time; yours wins
+        # A preview finds its partial file by name, so it must never share a name with a real download: the
+        # name being previewed, the names about to be requested, and a flag asking the preview to step aside.
+        self._names_lock = threading.Lock()
+        self._pv_name: str | None = None
+        self._pv_yield = False
+        self._dl_pending: dict[str, int] = {}
         from .wishlist import Wishlist
         self.wishlist = Wishlist(self)
         self.settings = Settings.from_dict(self.db.load_settings())
@@ -202,9 +222,11 @@ class ArchiveService:
             self.db.close()
         except Exception:
             pass
-        for p in list(root.iterdir()):
-            if not self._ours(p):
-                continue              # only what DigMart creates here: never anything else that shares the folder
+        targets = [p for p in root.iterdir() if self._ours(p)]   # only what DigMart creates: never anything else there
+        if root == data_dir():                     # Windows keeps quarantine + engine downloads in %LOCALAPPDATA%
+            from ..config import BULK_FOLDERS, bulk_dir
+            targets += [bulk_dir(n) for n in BULK_FOLDERS if bulk_dir(n).parent != root and bulk_dir(n).exists()]
+        for p in targets:
             try:
                 shutil.rmtree(p) if p.is_dir() else p.unlink()
             except OSError:
@@ -234,8 +256,8 @@ class ArchiveService:
         self.backend_state = "restarting"
         try:
             self.manager.stop()
-        except Exception:
-            pass
+        except Exception as e:
+            _log_problem("watchdog stop", e)
         self.start_backend()
         try:
             with open(self.db.path.parent / "app.log", "a", encoding="utf-8") as f:
@@ -287,25 +309,25 @@ class ArchiveService:
     def have_index(self) -> dict:
         """What's already here, keyed for quick matching: the same remote file, or the same artist+title
         (mix words ignored). Cached per DB change."""
-        key = self.db.jobs_version() if hasattr(self.db, "jobs_version") else None
+        # Keyed on the shape of the jobs, not on every write: downloads rewrite their progress every poll, and this
+        # is asked on the UI thread each time a search result is clicked.
+        key = self.db.shape_version() if hasattr(self.db, "shape_version") else None
         cache = getattr(self, "_have", None)
         if cache and cache[0] == key and key is not None:
             return cache[1]
         from ..adapters.base import parse_track
         from .fuzzy import words
         idx = {"remote": {}, "title": {}}
-        for j in self.db.jobs(include_hidden=True, limit=5000):
-            if j["state"] in (J.REJECTED, J.CANCELLED, J.EXPIRED):
-                continue
+        # every Library track and queued job, however many rejects/previews came since (no newest-N window)
+        for j in self.db.have_rows():
             where = "library" if j["state"] == J.PROMOTED else ("queue" if j["state"] not in J.FINAL else None)
             if where is None:
                 continue
-            a = self.db.analysis(j["id"]) if j["state"] == J.PROMOTED else None
-            f = (a or {}).get("facts", {}) or {}
-            kbps = round(f["bitrate_bps"] / 1000) if f.get("bitrate_bps") else None
+            kept = j["state"] == J.PROMOTED
+            kbps = round(j["bitrate_bps"] / 1000) if kept and j.get("bitrate_bps") else None
             when = (j.get("updated_at") or "")[:10]
-            entry = {"where": where, "name": j["original_name"], "kbps": kbps, "lossless": bool(f.get("lossless")),
-                     "when": when, "job_id": j["id"]}
+            entry = {"where": where, "name": j["original_name"], "kbps": kbps,
+                     "lossless": bool(kept and j.get("bitrate_mode") == "lossless"), "when": when, "job_id": j["id"]}
             if j.get("remote_user") and j.get("remote_path"):
                 idx["remote"][(j["remote_user"], j["remote_path"])] = entry
             artist, title, _mix = parse_track(j["original_name"])
@@ -461,10 +483,7 @@ class ArchiveService:
         partial file is deleted. MP3, FLAC, WAV and AIFF work this way; other formats fetch from the start.
         Copies with a wait are refused before anything is requested. Returns (wav, start_s)."""
         import random
-        import time as _time
-        from ..media.tools import find_tool, run
-        from . import preview as pv
-        adapter = self._adapter_or_block()
+        self._adapter_or_block()
         if cand.locked:
             raise ActionBlocked("That copy is private; it can't be previewed.")
         ext = (cand.extension or "").lower()
@@ -475,7 +494,56 @@ class ArchiveService:
         length = float(cand.length_s or 0) or (cand.size * 8 / (cand.bitrate_kbps * 1000) if cand.bitrate_kbps else 360.0)
         seconds = min(seconds, max(5.0, length - 2))
         start = max(0.0, min(length * random.uniform(0.30, 0.60), length - seconds - 1))
-        name = cand.remote_path.replace("\\", "/").split("/")[-1]
+        name = _remote_name(cand.remote_path)
+        with self._names_lock:
+            # a real download of a file with this name is on its way: its partial would look like ours
+            if name in self._dl_pending or self._downloading_named(name):
+                raise ActionBlocked("A file with this name is downloading right now. It plays in full once it's checked.")
+            self._pv_name, self._pv_yield = name, False
+        try:
+            return self._snippet_preview_named(cand, name, seconds, should_stop, progress, timeout_s, length, start)
+        finally:
+            with self._names_lock:
+                self._pv_name, self._pv_yield = None, False
+
+    def _downloading_named(self, name: str) -> bool:
+        return any(_remote_name(j.get("remote_path") or "") == name
+                   for j in self.db.jobs(states=(J.QUEUED,), limit=100_000))
+
+    def _make_way_for_download(self, name: str) -> None:
+        """Before a real download of `name` is requested: a preview of the same name stops and cleans up first,
+        and no new one starts until the download's job is in the database. Callers are worker threads."""
+        import time as _time
+        with self._names_lock:
+            self._dl_pending[name] = self._dl_pending.get(name, 0) + 1
+            if self._pv_name == name:
+                self._pv_yield = True
+        deadline = _time.monotonic() + 20
+        while _time.monotonic() < deadline:
+            with self._names_lock:
+                if self._pv_name != name:
+                    return
+            _time.sleep(0.1)
+
+    def _download_requested(self, name: str) -> None:
+        with self._names_lock:
+            n = self._dl_pending.get(name, 0) - 1
+            if n > 0:
+                self._dl_pending[name] = n
+            else:
+                self._dl_pending.pop(name, None)
+
+    def _snippet_preview_named(self, cand: Candidate, name: str, seconds: float, should_stop, progress,
+                               timeout_s: float, length: float, start: float) -> tuple[Path, float]:
+        import time as _time
+        from ..media.tools import find_tool, run
+        from . import preview as pv
+        adapter = self._adapter_or_block()
+        ext = (cand.extension or "").lower()
+        user_stop = should_stop
+
+        def should_stop():
+            return user_stop() or self._pv_yield
         roots = self._preview_roots()
         already = self._all_named(roots, name)             # same-named files from before: never ours to touch
         self.purge_previews()
@@ -528,7 +596,8 @@ class ArchiveService:
             try:
                 while True:
                     if should_stop():
-                        raise ActionBlocked("Preview cancelled.")
+                        raise ActionBlocked("Preview stopped: that track is downloading now." if self._pv_yield
+                                            else "Preview cancelled.")
                     if _time.monotonic() - began > timeout_s:
                         raise ActionBlocked("That copy is too slow to preview. Try one that's Ready now.")
                     st = adapter.transfer_status(t)
@@ -623,6 +692,14 @@ class ArchiveService:
         """User picked a search result: ask the client to download it and track it as a QUEUED job.
         origin="discover": Discover dug it ahead; it stays out of the Queue until it's on the shelf."""
         adapter = self._adapter_or_block()
+        rname = _remote_name(cand.remote_path)
+        self._make_way_for_download(rname)                 # a same-named preview would take this file for its own
+        try:
+            return self._request_download(adapter, cand, playlist, origin, info)
+        finally:
+            self._download_requested(rname)
+
+    def _request_download(self, adapter, cand: Candidate, playlist: str, origin: str, info: dict | None) -> dict:
         with self._lock:
             if self.db.find_remote(cand.user, cand.remote_path, tuple(J.NON_FINAL)):
                 raise ActionBlocked("That file is already in your queue.")
@@ -663,7 +740,7 @@ class ArchiveService:
                          size=job["remote_size"] or 0, state="")
             try:
                 t = self.adapter.transfer_status(t)
-            except ConnectorError as e:
+            except ConnectorError:
                 self.db.update_job(job["id"], message="Waiting for the engine…")
                 continue
             if t.done and t.local_path:
@@ -972,8 +1049,8 @@ class ArchiveService:
         if self.adapter is not None:
             try:
                 self.adapter.housekeeping()
-            except Exception:
-                pass
+            except Exception as e:
+                _log_problem("engine housekeeping", e)
 
     def reconcile(self) -> None:
         """Run at startup: repair jobs interrupted by a crash or quit. Never deletes ambiguous files.
@@ -1033,7 +1110,7 @@ class ArchiveService:
     def hide_finished(self) -> int:
         """Remove every finished entry (downloaded, deleted, cancelled, expired, errored) from the queue panel."""
         n = 0
-        for job in self.db.jobs(include_hidden=False):
+        for job in self.db.jobs(include_hidden=False, limit=100_000):
             if job["state"] in J.FINAL or job["state"] == J.ERROR:
                 self.hide(job["id"]); n += 1
         return n
@@ -1057,8 +1134,8 @@ class ArchiveService:
                 else:
                     continue                                    # mid-check: next start-up gets it
                 n += 1
-            except Exception:
-                pass
+            except Exception as e:
+                _log_problem(f"clear dug {j['id']}", e)
         return n
 
     def backfill_club(self, should_stop=lambda: False, on_each=lambda job_id: None) -> int:

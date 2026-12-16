@@ -1,0 +1,33 @@
+{
+  "_comment": "Every third-party binary DigMart bundles, pinned by exact URL + SHA-256. CI fetches only through packaging/fetch_vendor.py, which refuses a mismatch. To move a version: change url + sha256 here (GitHub release pages list asset digests; martin-riedl.de publishes <file>.sha256) and run `python packaging/fetch_vendor.py <platform>` locally once. slskd's version must equal ENGINE_VERSION in app/config.py.",
+  "ffmpeg_version": "9.0.2",
+  "slskd_version": "0.26.2",
+  "platforms": {
+    "windows-x64": {
+      "ffmpeg": [
+        {"url": "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip",
+         "sha256": "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba",
+         "take": {"ffmpeg.exe": "ffmpeg.exe", "ffprobe.exe": "ffprobe.exe", "LICENSE": "FFMPEG-LICENSE.txt"}}
+      ],
+      "slskd": {"url": "https://github.com/slskd/slskd/releases/download/0.26.2/slskd-0.26.2-win-x64.zip",
+                "sha256": "ffe186ecbedce15bf19b6a690c6213c669f34acc793ef53aa92390a5cd9c48f0",
+                "binary": "slskd.exe"}
+    },
+    "macos-arm64": {
+      "ffmpeg": [
+        {"url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1789931890_9.0.2/ffmpeg.zip",
+         "sha256": "c8ed4c4e6978a03c485edbfe4e0a5dc2380f8a30bba5150531b31b094492d924",
+         "take": {"ffmpeg": "ffmpeg"}},
+        {"url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1789931890_9.0.2/ffprobe.zip",
+         "sha256": "fcbe839537485eaee7a7a8bc5cbc0f90d53617e80943e8a5b2e31cb851197ea6",
+         "take": {"ffprobe": "ffprobe"}},
+        {"url": "https://raw.githubusercontent.com/FFmpeg/FFmpeg/n9.0.2/COPYING.GPLv3",
+         "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+         "save_as": "FFMPEG-LICENSE.txt"}
+      ],
+      "slskd": {"url": "https://github.com/slskd/slskd/releases/download/0.26.2/slskd-0.26.2-osx-arm64.zip",
+                "sha256": "18d3ebf7760cd93296b61f640c87b383b41a142cd445a04a633d3b596313ef85",
+                "binary": "slskd"}
+    }
+  }
+}
