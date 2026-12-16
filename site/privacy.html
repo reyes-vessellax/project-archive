@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · DigMart</title>
+<link rel="icon" href="img/favicon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="./"><img src="img/icon.png" alt="">DigMart</a>
+  <nav><a href="./#how">How it works</a><a href="./#features">Features</a><a href="./#faq">FAQ</a></nav>
+  <a class="btn primary" href="./#download">Download</a>
+</div></header>
+
+<main class="doc">
+  <h1>Privacy</h1>
+  <p class="tag">Beta · applies to DigMart 0.9</p>
+
+  <p>DigMart runs on your computer. There is no DigMart server, no analytics and no tracking. Your audio never leaves your
+    machine: every check, the spectrum, BPM and key are worked out locally.</p>
+
+  <h2>What stays on your computer</h2>
+  <ul>
+    <li>Your account (name, email and a salted password hash). Accounts are local in the beta; nothing is sent to us.</li>
+    <li>Your library, queue, crates, history and settings, in DigMart's own data folder.</li>
+    <li>The download engine's login and key, in your system's password store (Keychain on macOS, Credential Manager on Windows).</li>
+    <li>Logs. They only leave your computer if you send them with Settings → Send a report.</li>
+  </ul>
+
+  <h2>What goes out, and to whom</h2>
+  <table>
+    <thead><tr><th>What</th><th>Where</th><th>When</th></tr></thead>
+    <tbody>
+      <tr><td>Artist and title (never audio, never your name)</td><td>Deezer, MusicBrainz / Cover Art Archive, iTunes</td><td>Cover art, label, genre and year for a checked track. Turn off with Settings → online lookup.</td></tr>
+      <tr><td>Artist, label and release names</td><td>MusicBrainz, Discogs, ListenBrainz</td><td>Discover's crates and similar artists. Discover is an online feature.</td></tr>
+      <tr><td>A playlist link you paste</td><td>Spotify, Apple Music, YouTube, SoundCloud</td><td>Batch reads track names from the public page (titles only, never media).</td></tr>
+      <tr><td>A version check</td><td>GitHub Releases</td><td>A minute after start and every 6 hours.</td></tr>
+      <tr><td>Searches, downloads and your shared folder</td><td>The Soulseek network, through the built-in engine</td><td>Whenever you search or download. Your library folder is shared unless you turn sharing off in Settings.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Sharing</h2>
+  <p>By default DigMart shares your library folder on the Soulseek network so other people can download from you, which
+    gets you served faster. Other users on the network can see your DigMart-made username and the files in that folder.
+    Turn it off on the first-run screen or in Settings at any time.</p>
+
+  <h2>Connections into your computer</h2>
+  <p>The engine accepts incoming connections from other users on the network (on a port it picks once, between 49152 and 65535) and may ask your
+    router to open that port. You can see and change this in Settings → Advanced → Connection.</p>
+
+  <h2>Deleting your data</h2>
+  <p>Settings → Advanced → Start fresh removes DigMart's data and saved logins. Your music is never touched. Uninstalling
+    removes the app.</p>
+</main>
+
+<footer class="site"><div class="wrap">
+  <img src="img/icon.png" alt="" width="28" height="28"><span>DigMart</span>
+  <a href="privacy.html">Privacy</a><a href="open-source.html">Open source</a>
+  <a href="https://github.com/reyes-vessellax/project-archive/releases">All releases</a>
+</div></footer>
+</body>
+</html>

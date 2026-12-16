@@ -26,6 +26,10 @@ one line changes and this file gets a note.
 - **Windows:** new installs keep quarantine and the engine's downloads in `%LOCALAPPDATA%` (not the roaming profile).
 - **Account:** passwords are hashed with 600,000 PBKDF2 rounds (was 200,000); older hashes upgrade at the next sign-in.
 - Background failures that were silently ignored now leave a line in `app.log`; README says what leaves the computer.
+- **Settings → Look up cover art, label, genre and year online:** the switch the README promised now exists (it was only
+  in the settings file). Off: only the file's own tags are used.
+- **Website** in `site/` (home, Privacy, Open source), published to GitHub Pages by `.github/workflows/pages.yml`.
+  Website edits never build or ship a new app version.
 
 ## 0.9.34 (2026-11-12) — duplicates in Discover and For you, again
 
