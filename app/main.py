@@ -30,6 +30,10 @@ def _log_crashes(path) -> None:
             with open(path, "a", encoding="utf-8") as f:
                 f.write(f"\n---- {datetime.now().isoformat(timespec='seconds')} ----\n")
                 f.write("".join(traceback.format_exception(exc_type, exc, tb)))
+            # beta builds send this on the next start (ArchiveService.beta_start), if the user left that setting on
+            from pathlib import Path
+            Path(path).with_name("crash.pending").write_text(
+                "".join(traceback.format_exception(exc_type, exc, tb))[-6000:], encoding="utf-8")
         except OSError:
             pass
         sys.__excepthook__(exc_type, exc, tb)

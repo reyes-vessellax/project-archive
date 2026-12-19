@@ -200,6 +200,9 @@ class SettingsPage(QWidget):
         row.addWidget(button("Send a report…", "ghost", self._send_report)); row.addStretch(1)
         row.addWidget(button("Start fresh…", "danger", self._start_fresh))
         lay.addLayout(row)
+        self.crash_reports = QCheckBox("After a crash, send the log automatically the next time the app starts")
+        self.crash_reports.setVisible(self.svc.accounts.hosted)      # only builds with a server have somewhere to send it
+        lay.addWidget(self.crash_reports)
         lay.addWidget(label("If something goes wrong, Send a report gathers the logs into one zip for you to email us "
                             "(no passwords or keys go in it). Start fresh wipes this "
                             "computer's account, queue, history and quarantine (your music is not touched) and closes the app.", "faint", wrap=True))
@@ -359,9 +362,13 @@ class SettingsPage(QWidget):
         if not ok:
             return
         try:
-            path = self.svc.make_report(note)
+            path, sent = self.svc.send_report(note)
         except OSError as e:
             QMessageBox.warning(self, "Send a report", f"Couldn't make the report: {e}")
+            return
+        if sent:
+            QMessageBox.information(self, "Send a report", "Sent. Thank you: it holds the app's logs and settings, "
+                                                           "with passwords and keys left out.")
             return
         from .library_page import reveal_in_folder
         reveal_in_folder(path)
@@ -384,6 +391,7 @@ class SettingsPage(QWidget):
             self.bio.setPlainText(a.bio); self.email.setText(a.email)
         self.library.setText(s.library_dir); self.share.setChecked(bool(s.share_folder)); self.incoming.setText(s.incoming_dir)
         self.embed_cover.setChecked(bool(getattr(s, "embed_cover", True)))
+        self.crash_reports.setChecked(bool(getattr(s, "send_crash_reports", True)))
         self.mp3.setValue(s.mp3_min_kbps); self.vbr.setValue(s.vbr_min_avg_kbps); self.slots.setValue(s.max_concurrent_analyses)
         self.maxmb.setValue(s.max_file_mb); self.exts.setText(", ".join(s.extensions))
         self.theme.setCurrentIndex(1 if s.theme == "dark" else 0)
@@ -408,6 +416,7 @@ class SettingsPage(QWidget):
         s.share_folder = s.library_dir if self.share.isChecked() else ""
         s.incoming_dir = self.incoming.text().strip()
         s.embed_cover = self.embed_cover.isChecked()
+        s.send_crash_reports = self.crash_reports.isChecked()
         s.mp3_min_kbps, s.vbr_min_avg_kbps = self.mp3.value(), self.vbr.value()
         s.max_concurrent_analyses = self.slots.value()
         s.max_file_mb = self.maxmb.value()

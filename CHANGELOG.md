@@ -4,6 +4,25 @@ All notable changes to DigMart (formerly Pied Piper, DEADWAX, Project Archive). 
 The product name is the `APP_NAME` constant in `app/config.py`; when the final name is chosen, that
 one line changes and this file gets a note.
 
+## 0.9.35 (2026-12-18) — the beta accounts backend (not switched on yet)
+
+The code for hosted accounts is in place. **Nothing changes for anyone until a build is given a server address**
+(`BACKEND_URL` / `BACKEND_KEY` in `app/config.py`); without one the app keeps its local account exactly as before.
+Set-up steps: `docs/BETA_BACKEND.md`. What is still to do, and by whom: `docs/BETA_HANDOFF.md`.
+
+- **Invite-only sign-up:** a one-time invite code, then a confirmation email; the account opens once the link is
+  clicked. A code can be used once, even if two people try it at the same moment.
+- **Sign-in on any computer**, with "Forgot your password?". The app still opens with no internet from the copy
+  kept on the machine. An account made before the beta registers once and keeps its profile.
+- **Reports reach us:** Send a report uploads the zip instead of asking for an email, and after a crash the log is
+  sent on the next start (a setting in Advanced turns that off).
+- **Admin tool** (`python -m tools.beta.admin`): make invite codes, see who joined and when they were last seen,
+  switch an account off, read reports, back everything up.
+- **Database** (`backend/supabase/migrations`): accounts, invite codes, devices and reports, with rules so a user
+  only ever reaches their own rows. Tested against a real Postgres, not only on paper.
+- Also from 2026-11-10, now merged with 0.9.34: the Queue panel says "Downloading now", and a test checks every
+  page for unreadable text in light and dark mode.
+
 ## 0.9.34 (2026-11-12) — duplicates in Discover and For you, again
 
 - **Fix: one song still showed up several times.** 0.9.24 only caught track numbers like "01." and "A1 -". Real rows

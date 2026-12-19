@@ -164,10 +164,12 @@ class MainWindow(QMainWindow):
             self.setGeometry(*self.session.window)
         if self.session.maximized:
             self.showMaximized()
-        if svc.accounts.load() and svc.settings.setup_done:
+        if not svc.accounts.must_sign_in() and svc.settings.setup_done:
             self._enter_app()
         else:
             self.root.setCurrentWidget(self.onboarding)
+        if svc.accounts.hosted:
+            QTimer.singleShot(8_000, self._beta_start)
 
     # ---------------------------------------------------------------- build
     def _build(self):
@@ -445,8 +447,29 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(400, self._start_tour)
 
     def _sign_out(self):
-        self.onboarding.setCurrentWidget(self.onboarding.signin if self.svc.accounts.load() else self.onboarding.signup)
+        self.svc.accounts.sign_out()
+        self.onboarding.setCurrentWidget(self.onboarding.first_page())
         self.root.setCurrentWidget(self.onboarding)
+
+    def _beta_start(self):
+        """Hosted builds, once per start, in the background: check in with the server and send the last crash, if any.
+        An account an admin switched off is shown the sign-in page."""
+        import threading
+        if self.svc.accounts.must_sign_in():
+            return
+        box = {}
+        threading.Thread(target=lambda: box.update(said=self.svc.beta_start()), daemon=True).start()
+
+        def look(tries=0):
+            if "said" not in box:
+                if tries < 20:
+                    QTimer.singleShot(3_000, lambda: look(tries + 1))
+                return
+            if box["said"].get("disabled") and self.root.currentWidget() is not self.onboarding:
+                self.onboarding.setCurrentWidget(self.onboarding.signin)
+                self.onboarding.signin.error.setText("This account has been switched off. Contact us if you think that's a mistake.")
+                self.root.setCurrentWidget(self.onboarding)
+        QTimer.singleShot(3_000, look)
 
     def _open_job(self, job_id: str):
         self.selected = job_id

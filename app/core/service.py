@@ -92,8 +92,10 @@ class ArchiveService:
         self.settings = Settings.from_dict(self.db.load_settings())
         self._lock = threading.RLock()
         self._seen: dict[str, tuple[int, float]] = {}    # incoming path -> (size, mtime) last scan
-        self.accounts = AccountStore(self.db)
         self.manager = manager or SlskdManager(self.settings)
+        from ..config import BACKEND_KEY, BACKEND_URL
+        from .backend import Backend
+        self.accounts = AccountStore(self.db, Backend(BACKEND_URL, BACKEND_KEY), getattr(self.manager, "creds", None))
         self._adapter_factory = adapter_factory or _default_adapter
         self.adapter: SourceAdapter | None = None
         self.backend_state = "stopped"                   # stopped | starting | running | failed
@@ -1151,6 +1153,34 @@ class ArchiveService:
             counts[j["state"]] = counts.get(j["state"], 0) + 1
         return report.build(data_dir() / "reports", logs, self.settings.to_dict(), note,
                             extra={"jobs_by_state": counts, "engine": getattr(self, "backend_state", "")})
+
+    def send_report(self, note: str = "", kind: str = "report") -> tuple[Path, bool]:
+        """Make the report zip and, on a hosted build with a session, upload it. -> (zip, whether it was sent)."""
+        from ..config import FULL_VERSION
+        path = self.make_report(note)
+        return path, self.accounts.send_report(path, kind, note, FULL_VERSION)
+
+    def beta_start(self) -> dict:
+        """Once per start, off the UI thread (hosted builds): check in with the server and, if the last run crashed,
+        send that log. Never raises. Returns what the server said about the account."""
+        from ..config import FULL_VERSION, data_dir
+        try:
+            said = self.accounts.check_in(FULL_VERSION)
+            marker = data_dir() / "crash.pending"
+            if marker.exists() and self.accounts.hosted:
+                if self.settings.send_crash_reports and not said.get("disabled"):
+                    try:
+                        what = marker.read_text("utf-8", "replace")[-3000:]
+                    except OSError:
+                        what = ""
+                    _path, sent = self.send_report("Crash on the last run.\n\n" + what, kind="crash")
+                    if sent:
+                        marker.unlink(missing_ok=True)
+                else:
+                    marker.unlink(missing_ok=True)
+            return said
+        except Exception:
+            return {}
 
     def source_reputation(self) -> dict:
         """user -> Rep, recomputed only when the job history changes (the UI asks on every refresh)."""
