@@ -17,7 +17,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QStackedWidget, QWidget
 
 from ..adapters.base import Candidate, SearchResult
-from ..config import APP_NAME, data_dir
+from ..config import APP_NAME, APP_VERSION, data_dir
 from ..core import jobs as J
 from ..core.safety import Rejected
 from ..core.service import ActionBlocked, ArchiveService
@@ -59,7 +59,15 @@ SEARCH_QUIET_S = 2.5                # stop once nothing new has arrived for this
 # minutes, which looks like "no results" to the user; under it, every search comes back.
 SEARCH_BURST = 4
 SEARCH_REFILL_S = 6.0
-SUPPORT_URL = "https://projectarchive.app/help/connection"      # FAQ page on the website (to be created)
+GUIDE_PDF = Path(__file__).resolve().parent / "help" / "DigMart - Getting Started.pdf"   # Help & FAQ: bundled, no website
+WHATS_NEW = (f"New in {APP_VERSION}:\n\n"
+             "• Batch: paste a playlist link (YouTube, SoundCloud, Spotify, Apple Music) and get every track, checked.\n"
+             "• NO CLUB: a real file that won't hold up on a club system (out of phase, or decks can't load it) "
+             "is flagged instead of called Good.\n"
+             "• Checked tracks wait in the Queue until you decide; nothing expires.\n"
+             "• Previews switch cleanly between songs; tracks with no cover get a printed record sleeve.\n"
+             "• Light mode reads properly everywhere; ♫ marks what's playing.\n\n"
+             "The full guide is under Help & FAQ.")
 FIREWALL_ASK = (f"To download from other users, {APP_NAME} needs to accept incoming connections.\n\n"
                 f"Allow it now? Windows will ask you to confirm once. Nothing is shared from your computer "
                 f"unless you turn that on yourself in Settings.")
@@ -101,6 +109,7 @@ class MainWindow(QMainWindow):
             pass
         self.pool = QThreadPool(); self.pool.setMaxThreadCount(svc.analysis_slots)
         self.io = QThreadPool(); self.io.setMaxThreadCount(3)
+        self.pv_pool = QThreadPool(); self.pv_pool.setMaxThreadCount(4)   # previews: a retired one tidying up never holds up the next
         self.dl_pool = QThreadPool(); self.dl_pool.setMaxThreadCount(2)   # paced batch downloads (they wait minutes)
         self._polling = self._scanning = False
         self.signals = Signals()
@@ -255,6 +264,8 @@ class MainWindow(QMainWindow):
             QApplication.instance().setStyleSheet(T.stylesheet(theme))
             from . import discover_page as _dp
             _dp.SLEEVE_THEME = theme                        # no-cover sleeves have their own dark set
+            from . import widgets as _w
+            _w.FX_THEME = theme                             # hover: shadow in light, glow in dark
             for w in QApplication.instance().allWidgets():
                 if isinstance(w, _dp.CoverArt):
                     w.update()
@@ -390,12 +401,14 @@ class MainWindow(QMainWindow):
             self.settings.show_section({"account": "account", "settings": "library", "appearance": "appearance"}[key])
             self.pages.setCurrentWidget(self.settings); self.topbar.set_active("")
         elif key == "help":
-            QDesktopServices.openUrl(QUrl(SUPPORT_URL))
+            if GUIDE_PDF.exists():
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(GUIDE_PDF)))
+            else:
+                self.statusBar().showMessage("The guide isn't in this copy of the app.", 6000)
         elif key == "tour":
             self._start_tour()
         elif key == "whatsnew":
-            QMessageBox.information(self, APP_NAME, "0.3: new look, light and dark; sign-up and your account page; "
-                                    "search results with Title, Mix and Artist; fastest sources first.")
+            QMessageBox.information(self, APP_NAME, WHATS_NEW)
         elif key == "signout":
             self._sign_out()
 
@@ -461,6 +474,8 @@ class MainWindow(QMainWindow):
                 a = self._analysis(j)
                 if a and a["overall_status"] == "FAIL":
                     problems[key] = "broken file"
+                elif a and T.grade(a) == "CLUB":
+                    problems[key] = "not club-ready"
         self.searchp.set_problem_sources(problems); self.discover.finder.set_problem_sources(problems)
         self.home.steps = self.steps
         self.home.refresh(jobs, analyses)
@@ -494,7 +509,7 @@ class MainWindow(QMainWindow):
         for jid, row in getattr(self.home, "_row_widgets", {}).items():   # the open track is highlighted in the list
             try:
                 if row.property("selected") != (jid == self.selected):
-                    row.setProperty("selected", jid == self.selected); row.style().unpolish(row); row.style().polish(row)
+                    row.set_selected(jid == self.selected)
             except RuntimeError:
                 pass
 
@@ -612,8 +627,9 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() is retry:
             self._start_backend()
-        elif box.clickedButton() is help_:
-            QDesktopServices.openUrl(QUrl(SUPPORT_URL))
+        elif box.clickedButton() is help_:                  # the Connection panel says what's wrong and how to fix it
+            self.settings.show_section("advanced")
+            self.pages.setCurrentWidget(self.settings); self.topbar.set_active("")
 
     def _poll_status(self):
         def work():
@@ -1216,38 +1232,61 @@ class MainWindow(QMainWindow):
         track is tried (twice at most)."""
         from ..core.service import PreviewBusy
         name = cand.title or cand.display_name
-        self._pv_stop_flag = False
+        # every preview gets its own number; starting another or stopping retires it. A retired preview stops
+        # fetching and anything it still says (ready, busy, failed, progress) is ignored, so switching songs
+        # quickly never plays the old song or puts its message on the new one
+        self._pv_gen = gen = getattr(self, "_pv_gen", 0) + 1
+        from .player import Player
+        if Player.get().playing():
+            Player.get().stop()                          # the old song doesn't keep playing under "Getting…"
         if not retry_of:
             self._pv_tried = set()
         self._pv_tried.add(cand.key)
         self._pv_cand = cand
         self._pv_page.set_preview_state("loading", retry_of or f"Getting a preview of “{name}”…")
 
+        _applog(f"preview: {cand.user} {name!r} (free={cand.free_slot}, queue={cand.queue_length})")
+
         def work():
             try:
                 wav, start = self.svc.snippet_preview(
-                    cand, should_stop=lambda: self._pv_stop_flag,
-                    progress=lambda m: self.signals.notice.emit("PREVIEW_PROGRESS " + m))
-                self.signals.notice.emit(f"PREVIEW_READY {wav}\t{start}\t{name}\t{cand.artist}")
+                    cand, should_stop=lambda: self._pv_gen != gen,
+                    progress=lambda m: self.signals.notice.emit(f"PREVIEW_PROGRESS {gen} {m}"))
+                _applog(f"preview: ready {name!r}")
+                self.signals.notice.emit(f"PREVIEW_READY {gen} {wav}\t{start}\t{name}\t{cand.artist}")
             except PreviewBusy as e:
-                self.signals.notice.emit("PREVIEW_BUSY " + str(e))
+                _applog(f"preview: busy {name!r}: {e}")
+                self.signals.notice.emit(f"PREVIEW_BUSY {gen} {e}")
             except ActionBlocked as e:
-                self.signals.notice.emit("PREVIEW_FAILED " + str(e))
-        self.io.start(Task(work, self.signals))
+                _applog(f"preview: failed {name!r}: {e}")
+                self.signals.notice.emit(f"PREVIEW_FAILED {gen} {e}")
+            except Exception as e:                                   # never leave the button on "Getting preview…"
+                _applog(f"preview: crashed {name!r}: {type(e).__name__}: {e}")
+                self.signals.notice.emit(f"PREVIEW_FAILED {gen} Couldn't get a preview ({type(e).__name__}).")
+        self._pv_loading = cand.key
+        self.pv_pool.start(Task(work, self.signals))
+
+        def watchdog():
+            if self._pv_gen == gen and getattr(self, "_pv_loading", None) == cand.key:
+                self._pv_gen += 1
+                _applog(f"preview: gave up on {name!r} after 45 s")
+                self._pv_page.set_preview_state("", "That source is too slow to preview right now. Pick another copy, "
+                                                    "or press Check this file to get it.")
+        QTimer.singleShot(45_000, watchdog)
 
     def _preview_busy(self, message: str):
         """The copy queued us: show it as busy and try another ready copy of the same track."""
         failed = getattr(self, "_pv_cand", None)
         self._pv_page.mark_busy(failed)
         alt = self._pv_page.ready_alternative(failed, getattr(self, "_pv_tried", set())) if failed else None
-        if alt is not None and len(self._pv_tried) < 3 and not self._pv_stop_flag:
+        if alt is not None and len(self._pv_tried) < 3:
             self._preview_candidate(alt, retry_of=f"{message} Trying another ready copy ({alt.user})…")
             return
         self._pv_page.set_preview_state("", message + " No other copy of this track is ready right now; "
                                                      "press Check this file to wait in line for it.")
 
     def _stop_preview(self):
-        self._pv_stop_flag = True
+        self._pv_gen = getattr(self, "_pv_gen", 0) + 1      # retire whatever preview is still on its way
         from .player import Player
         Player.get().stop()
         self._pv_page.set_preview_state("")
@@ -1381,12 +1420,24 @@ class MainWindow(QMainWindow):
         self.io.start(Task(work, self.signals))
 
     def _notice(self, message: str):
+        if message.startswith("PREVIEW_"):
+            kind, gen, rest = (message.split(" ", 2) + ["", ""])[:3]
+            if not gen.isdigit() or int(gen) != getattr(self, "_pv_gen", 0):
+                if kind == "PREVIEW_READY":                 # a retired preview finished anyway: drop its file
+                    try:
+                        Path(rest.split("\t")[0]).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                return
+            message = f"{kind} {rest}"
         if message.startswith("PREVIEW_PROGRESS "):
             self._pv_page.set_preview_state("loading", message.split(" ", 1)[1]); return
         if message.startswith("PREVIEW_BUSY "):
             self._preview_busy(message.split(" ", 1)[1]); return
         if message.startswith("PREVIEW_FAILED "):
             self._pv_page.set_preview_state("", message.split(" ", 1)[1]); return
+        if message.startswith(("PREVIEW_READY ", "PREVIEW_FAILED ", "PREVIEW_BUSY ")):
+            self._pv_loading = None                          # answered: the 45 s limit stands down
         if message.startswith("PREVIEW_READY "):
             wav, start, name, artist = message.split(" ", 1)[1].split("\t")
             from .player import Player

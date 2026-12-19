@@ -33,9 +33,18 @@ PALETTES = {
 
 # Word tags shown on queue rows and checks (design v5 wording).
 TAG_COLOUR = {"Down": "accent", "Check": "text", "Wait": "faint", "Good": "pass_", "Look": "warn", "Broken": "fail",
-              "Error": "fail", "Done": "pass_", "Gone": "faint"}
-GRADE_WORD = {"PASS": "Good", "WARN": "Look", "FAIL": "Broken"}
-GRADE_LONG = {"PASS": "Good", "WARN": "Have a look", "FAIL": "Broken"}
+              "No club": "fail", "Error": "fail", "Done": "pass_", "Gone": "faint"}
+GRADE_WORD = {"PASS": "Good", "WARN": "Look", "FAIL": "Broken", "CLUB": "No club"}
+GRADE_LONG = {"PASS": "Good", "WARN": "Have a look", "FAIL": "Broken", "CLUB": "Not club-ready"}
+
+
+def grade(a: dict) -> str:
+    """The track's grade: the file checks (PASS / WARN / FAIL), except that a sound file that won't work in a club
+    (out of phase, or decks can't load it) is "CLUB", never "Good". Reyes: "it says good, but it's not a good track"."""
+    status = a.get("overall_status") or "WARN"
+    if status != "FAIL" and (a.get("club") or {}).get("ready") is False:
+        return "CLUB"
+    return status
 
 
 def load_fonts() -> None:
@@ -66,6 +75,13 @@ def stylesheet(theme: str) -> str:
         f'QWidget#row QLabel#tag[tag="{word}"] {{ background: {_rgba(c[key], 0.16)}; }}'
         for word, key in TAG_COLOUR.items() if c[key].startswith("#") and len(c[key]) == 7
     )
+    # a hovered or selected queue row is the brand dark red: every word on it white, the pill a white outline
+    lit = [f'QWidget#row[{p}="true"]' for p in ("hot", "selected")]
+    rowlit = "\n".join(
+        [f'{r} QLabel, {r} QLabel#muted, {r} QLabel#mono, {r} QLabel#nowplaying, {r} QPushButton#x '
+         f'{{ color: {c["sel_text"]}; }}' for r in lit]
+        + [f'{r} QLabel#tag[tag="{word}"] {{ color: {c["sel_text"]}; background: rgba(255, 255, 255, 0.18); }}'
+           for r in lit for word in TAG_COLOUR])
     return f"""
 * {{ font-family: {sans}; font-size: 13px; color: {c['text']}; }}
 QMainWindow, QDialog {{ background-color: {c['bg']}; }}
@@ -213,9 +229,12 @@ QPushButton#navitem[active="true"] {{ background: {c['nav_bg']}; color: {c['nav_
 
 /* rows and lists */
 QWidget#row {{ background: transparent; border-bottom: 1px solid {c['line']}; }}
-QWidget#row:hover, QWidget#row[flash="true"] {{ background: {c['pass_']}22; border-color: {c['pass_']}; }}
+QWidget#row[hot="true"] {{ background: {c['sel']}; border-radius: 3px; }}
+QWidget#row[hot="true"] QLabel {{ color: {c['sel_text']}; }}
+QWidget#row[flash="true"] {{ background: {c['pass_']}22; border-color: {c['pass_']}; }}
 QWidget#row QLabel#tag {{ border-radius: 9px; padding: 2px 0; font-size: 10px; qproperty-alignment: AlignCenter; }}
-QWidget#row[selected="true"] {{ background: {c['soft']}; border-radius: 3px; }}
+QWidget#row[selected="true"] {{ background: {c['sel']}; border-radius: 3px; }}
+QWidget#row[selected="true"] QLabel {{ color: {c['sel_text']}; }}
 QProgressBar {{ background: {c['bar']}; border: none; border-radius: 2px; max-height: 3px; min-height: 3px; }}
 QProgressBar::chunk {{ background: {c['text']}; border-radius: 2px; }}
 QProgressBar[tag="Down"]::chunk {{ background: {c['accent']}; }}
@@ -244,6 +263,11 @@ QFrame#spinbar {{ background: {c['panel']}; border: 1px solid {c['line']}; borde
 QLabel#spinbartitle {{ font-family: {display}; font-size: 18px; font-weight: 700; }}
 QLabel#rowtitle {{ font-family: {display}; font-size: 20px; font-weight: 700; }}
 /* Discover, editorial: masthead, the Dig the crate lead panel, section heads, era panels */
+QLineEdit#searchbar {{ background: {c['panel']}; border: 2px solid {c['text']}; border-radius: 3px; padding: 12px 16px;
+    font-family: {display}; font-size: 20px; font-weight: 600; }}
+QLineEdit#searchbar:focus {{ border-color: {c['accent']}; }}
+QLabel#emptyBig {{ font-family: {display}; font-size: 18px; font-weight: 700; color: {c['text']}; }}
+QLabel#nowplaying {{ color: {c['accent']}; font-size: 17px; font-weight: 700; padding: 0 2px; }}
 QLabel#pagetitle {{ font-family: {display}; font-size: 40px; font-weight: 800; letter-spacing: -1px; }}
 QLabel#mast {{ font-family: {display}; font-size: 44px; font-weight: 800; letter-spacing: -1px; }}
 QFrame#mastRule {{ background: {c['text']}; border: none; }}
@@ -297,6 +321,11 @@ QFrame#eraPanel QFrame#spin QLabel#faint, QFrame#eraPanel QFrame#spinbar QLabel#
 QFrame#eraPanel QFrame#spin QLabel#tilemeta, QFrame#eraPanel QFrame#spin QLabel#secTag, QFrame#eraPanel QFrame#spinbar QLabel#tilemeta {{ color: {c['accent']}; }}
 QFrame#eraPanel QFrame#spin QLabel#copyline, QFrame#eraPanel QFrame#spin QLabel#fmtbadge {{ color: {c['pass_']}; }}
 QFrame#eraPanel QScrollArea {{ background: transparent; }}
+/* the track card opened inside an era panel is a normal card again (its own background): normal ink, not the era's light/yellow */
+QFrame#eraPanel QFrame#spin QLabel {{ color: {c['text']}; }}
+QFrame#eraPanel QFrame#spin QLabel#spinartist, QFrame#eraPanel QFrame#spin QLabel#muted {{ color: {c['muted']}; }}
+QFrame#eraPanel QFrame#spin QLabel#tilemeta {{ color: {c['accent']}; }}
+QFrame#eraPanel QFrame#spin QLabel#copyline, QFrame#eraPanel QFrame#spin QLabel#fmtbadge {{ color: {c['pass_']}; }}
 QFrame#ghost {{ background: {c['bar']}; border-radius: 3px; }}
 QLabel#fmtbadge {{ font-family: {mono}; font-size: 10px; font-weight: 700; letter-spacing: 1px; color: {c['pass_']}; }}
 QPushButton#arrow {{ background: {c['panel']}; border: 1px solid {c['line']}; border-radius: 15px; min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px; font-size: 18px; font-weight: 700; color: {c['text']}; padding: 0 0 2px 0; }}
@@ -323,8 +352,8 @@ QPushButton#menuitem:hover {{ background: {c['soft']}; }}
 QTreeWidget {{ background: transparent; border: none; alternate-background-color: transparent; outline: 0; }}
 QTreeWidget::item {{ padding: 9px 4px; border-bottom: 1px solid {c['line']}; }}
 QTreeWidget#booth::item {{ padding: 5px 6px; }}
-QTreeWidget#booth::item:hover {{ background: {c['soft']}; }}
-QTreeWidget::item:hover {{ background: {c['soft']}; }}
+QTreeWidget#booth::item:hover {{ background: {c['sel']}; color: {c['sel_text']}; }}
+QTreeWidget::item:hover {{ background: {c['sel']}; color: {c['sel_text']}; }}
 QTreeWidget::item:selected {{ background: {c['sel']}; color: {c['sel_text']}; }}
 QHeaderView {{ background: transparent; border: none; }}
 QHeaderView::section {{ background: transparent; border: none; border-bottom: 1px solid {c['line']}; padding: 6px 4px; font-family: {mono}; font-size: 10px; letter-spacing: 1px; color: {c['faint']}; }}
@@ -339,7 +368,15 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
 QSplitter::handle {{ background: transparent; }}
 QMessageBox {{ background: {c['panel']}; }}
 QMessageBox QPushButton {{ min-height: 36px; padding: 0 16px; border: 1px solid {c['line']}; background: transparent; }}
+{rowlit}
 """
+
+
+def repolish_tree(widget) -> None:
+    """repolish() the widget and everything inside it (a row whose highlight changes: its words change colour too)."""
+    from PySide6.QtWidgets import QWidget
+    for w in [widget] + widget.findChildren(QWidget):
+        repolish(w)
 
 
 def repolish(widget) -> None:

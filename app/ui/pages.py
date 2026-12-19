@@ -50,7 +50,7 @@ def row_data(job: dict, analysis: dict | None, steps: dict[str, str]) -> dict:
         return dict(tag="Check" if step else "Wait", title=title, artist=artist, pct=None, meta="", removable=False)
     if st == J.READY and analysis:
         # no "CLUB ✓ 1411 kbps" here: it squeezed the title out in a narrow window, and it's all in the details
-        return dict(tag=T.GRADE_WORD[analysis["overall_status"]], title=title, artist=artist, pct=100, meta="", removable=True)
+        return dict(tag=T.GRADE_WORD[T.grade(analysis)], title=title, artist=artist, pct=100, meta="", removable=True)
     if st == J.PROMOTED:
         return dict(tag="Done", title=title, artist=artist, pct=None, meta="in library", removable=True)
     if st == J.ERROR:
@@ -155,9 +155,23 @@ class HomePage(QWidget):
         self.q.setPlaceholderText("Search for a track…" if on else (message or "Connecting…"))
         self.search_btn.setEnabled(on)
 
+    def _mark_playing(self, *_):
+        from .player import Player
+        pl = Player.get()
+        playing = pl.media is not None and pl.playing()
+        for jid, row in getattr(self, "_row_widgets", {}).items():
+            try:
+                row.set_playing(bool(playing and pl.owns(self._audio_of.get(jid))))
+            except RuntimeError:
+                pass
+
     def refresh(self, jobs: list[dict], analyses: dict[str, dict | None]):
         # Rebuild the row widgets only when something visible changed; refresh() fires every poll.
         self._last_args = (jobs, analyses)
+        self._audio_of = {j["id"]: j.get("final_path") or j.get("staged_path") for j in jobs}
+        if not getattr(self, "_np_hooked", False):           # ♫ follows the player, whichever row is open
+            from .player import Player
+            Player.get().changed.connect(self._mark_playing); self._np_hooked = True
         rows = [(j["id"], row_data(j, analyses.get(j["id"]), self.steps)) for j in jobs]
         key = tuple((jid, d["tag"], d["title"], d["artist"], d["pct"], d["meta"], d["removable"]) for jid, d in rows)
         if key == getattr(self, "_last_key", None):
@@ -203,9 +217,9 @@ class HomePage(QWidget):
         self._row_widgets = existing
         sel = getattr(self, "selected_id", None)                  # keep the open track highlighted after a refresh
         for jid, row in existing.items():
-            if row.property("selected") != (jid == sel):
-                row.setProperty("selected", jid == sel); row.style().unpolish(row); row.style().polish(row)
+            row.set_selected(jid == sel)
         keep_scroll(self.list_scroll, rebuild)
+        self._mark_playing()
         down = sum(1 for j in jobs if j["state"] == J.QUEUED)
         chk = sum(1 for j in jobs if j["state"] in (J.STAGING, J.ANALYZING))
         self.qnote.setText(f"{down} downloading · {chk} checking" if (down or chk) else "newest first")
@@ -215,7 +229,8 @@ class HomePage(QWidget):
         for j in jobs:
             a = analyses.get(j["id"])
             if j["state"] == J.READY and a:
-                n[T.GRADE_WORD[a["overall_status"]]] += 1
+                g = T.grade(a)
+                n[T.GRADE_WORD["FAIL" if g == "CLUB" else g]] += 1     # not club-ready counts with the unusable
         for k, v in n.items():
             self.counts[k].setText(str(v))
         total = sum(n.values())
@@ -272,13 +287,20 @@ class SearchPage(QWidget):
     def __init__(self, svc: ArchiveService):
         super().__init__()
         self.svc = svc
-        outer, lay = page(spacing=20)
+        outer, lay = page(spacing=18)
         root = vbox(self); root.addWidget(outer)
-        srow = hbox(spacing=16)
-        self.q = QLineEdit(); self.q.setObjectName("hero"); self.q.setPlaceholderText("Search for a track…")
+        # masthead, like every page: the big title, the thick rule, a line about where results come from
+        mh = hbox(spacing=16)
+        mh.addWidget(label("Search", "pagetitle"), 0, Qt.AlignBottom); mh.addStretch(1)
+        mh.addWidget(label("EVERYONE'S LIBRARIES · FASTEST AND BEST FIRST", "strap"), 0, Qt.AlignBottom)
+        lay.addLayout(mh)
+        r_ = QFrame(); r_.setObjectName("mastRule"); r_.setFixedHeight(3); lay.addWidget(r_)
+        srow = hbox(spacing=12)
+        self.q = QLineEdit(); self.q.setObjectName("searchbar"); self.q.setPlaceholderText("Artist, track, label or mix…")
         self.q.returnPressed.connect(lambda: self.search.emit(self.q.text()))
         srow.addWidget(self.q, 1)
         self.search_btn = button("Search", "accent", lambda: self.search.emit(self.q.text()))
+        self.search_btn.setFixedHeight(56); self.search_btn.setMinimumWidth(120)   # as tall as the search box
         srow.addWidget(self.search_btn)
         self.watch_btn = button("Watch this search", "ghost", self._toggle_watch)
         self.watch_btn.setToolTip("Nobody has it? Keep asking every half hour for 30 days and tell me when it shows up.")
@@ -292,9 +314,26 @@ class SearchPage(QWidget):
         self.wish_form.submitted.connect(self._watch_go); self.wish_form.cancelled.connect(self.wish_form.hide)
         lay.addWidget(self.wish_form)
         head = hbox(spacing=12)
-        self.title = label("Search", "h2"); head.addWidget(self.title)
+        self.title = label("", "secTitle"); head.addWidget(self.title)
+        _set_title = self.title.setText
+
+        def _title(t, _set=_set_title):                       # no empty heading taking up a line before a search
+            _set(t); self.title.setVisible(bool(t))
+        self.title.setText = _title
+        self._head_row = head
         self.state = label("", "faint"); head.addWidget(self.state); head.addStretch(1)
-        lay.addLayout(head)
+        head_w = QWidget(); head_w.setLayout(head); lay.addWidget(head_w)
+        _set_state = self.state.setText
+
+        def _state(t, _set=_set_state):                       # the whole heading line only takes room when it says something
+            _set(t); head_w.setVisible(bool(t) or bool(self.title.text()))
+        self.state.setText = _state
+        _set_t2 = self.title.setText
+
+        def _title2(t, _set=_set_t2):
+            _set(t); head_w.setVisible(bool(t) or bool(self.state.text()))
+        self.title.setText = _title2
+        head_w.hide()
         # filters: a file-type drop-down, Lossless, 320 only (MP3s), ready now, private
         from PySide6.QtWidgets import QComboBox
         from ..core.availability import FORMATS, Filters
@@ -324,14 +363,15 @@ class SearchPage(QWidget):
         self.tree.setItemDelegate(KeepColourDelegate(self.tree))
         self.tree.setRootIsDecorated(False); self.tree.setSortingEnabled(False); self.tree.setAlternatingRowColors(False)
         self.tree.setSelectionBehavior(QTreeWidget.SelectRows)
-        hdr = self.tree.header(); hdr.setSectionResizeMode(QHeaderView.Interactive); hdr.setStretchLastSection(False)
+        hdr = self.tree.header(); hdr.setSectionResizeMode(QHeaderView.Fixed); hdr.setStretchLastSection(False)
         for i, w in enumerate(self.WIDTHS):
             self.tree.setColumnWidth(i, w)
-        # every column can be dragged; Title, Folder and Availability take up (or give back) the slack, so the
-        # table always fills its width and never scrolls sideways. (Stretch columns can't be dragged in Qt.)
+        # Columns are fixed (dragging a border squashed the others): Title, Folder and Availability share the
+        # slack, so the table always fills its width and never scrolls sideways.
+        for c in ("Title", "Folder", "Availability"):
+            hdr.setSectionResizeMode(self.COLS.index(c), QHeaderView.Stretch)
         hdr.setMinimumSectionSize(self.MIN_COL); hdr.setSectionsMovable(False)
         self._fitting = False
-        hdr.sectionResized.connect(self._col_resized)
         self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)     # never sideways (the user asked)
         self.tree.setTextElideMode(Qt.ElideRight)
         # click a heading to sort by it (again to flip); # puts the list back to best first
@@ -424,6 +464,13 @@ class SearchPage(QWidget):
             self._fitting = False
 
     def _show_empty(self, text: str):
+        if text:                                             # our mark above the message, not just grey text
+            from pathlib import Path as _P
+            from . import widgets as _w
+            mark = _P(__file__).parent / "brand_assets" / ("digmart-mark-dark.png" if _w.FX_THEME == "dark" else "digmart-mark.png")
+            self.empty.setTextFormat(Qt.RichText); self.empty.setAlignment(Qt.AlignCenter)
+            text = (f"<div align='center'><img src='{mark.as_posix()}' width='120'><br><br>"
+                    f"<span style='font-size:17px; font-weight:700'>{html.escape(text).replace(chr(10), '<br>')}</span></div>")
         self.empty.setText(text)
         self.empty.setGeometry(self.tree.viewport().rect().adjusted(40, 0, -40, 0))
         self.empty.setVisible(bool(text)); self.empty.raise_()
@@ -517,7 +564,7 @@ class SearchPage(QWidget):
         n = len(res.candidates)
         if idle:
             self.watch_btn.hide()
-            self.title.setText("Search"); self.state.setText(""); self._ranked = []; self._fill(0); self._show_empty(idle); return
+            self.title.setText(""); self.state.setText(""); self._ranked = []; self._fill(0); self._show_empty(idle); return
         gettable = any(not c.locked and not c.note for c in res.candidates)
         self.watch_btn.setVisible(not searching and not gettable and bool(self.q.text().strip()))
         self.title.setText(f"{n} result{'s' if n != 1 else ''}")
@@ -724,10 +771,10 @@ class SearchPage(QWidget):
         c = items[0].data(0, Qt.UserRole) if items else None
         ok = isinstance(c, Candidate) and not c.note and not c.locked
         self.btn.setEnabled(ok)
-        self._pv_ok = ok and bool(c.free_slot) and not (c.queue_length or 0)     # busy copies can't be previewed
+        self._pv_ok = ok          # any usable row; a copy that turns out busy is swapped for another ready one
         self.btn_pv.setEnabled(self._previewing or self._pv_ok)
         self.btn_pv.setToolTip("Plays about 20 seconds from the middle. Only those seconds are fetched, and nothing is kept."
-                               if self._pv_ok or not ok else "This copy has a wait, so it can't be previewed. Pick one that's Ready now.")
+                               if self._pv_ok or not ok else "This copy can't be previewed.")
         # already have it? (same remote file, or same artist + title in the library or the queue)
         self._armed_key = None
         have = None
@@ -873,7 +920,7 @@ class ReviewPage(QWidget):
         self.rail_w = rw
 
         # detail
-        det = vbox(spacing=10)                          # compact: the whole track fits without scrolling
+        det = vbox(spacing=8)                           # compact: the whole track fits without scrolling
         head = hbox(spacing=18)
         self.cover = QLabel(); self.cover.setFixedSize(84, 84); self.cover.setObjectName("cover")
         self.cover.setAlignment(Qt.AlignCenter); self.cover.setScaledContents(False)
@@ -904,6 +951,7 @@ class ReviewPage(QWidget):
             self.facts[k] = label("")
         det.addLayout(facts)
         self.facts_detail = label("", "muted"); det.addWidget(self.facts_detail)
+        self.facts_detail.hide()             # bitrate, rate and "plays all the way through" are in the checks below
         det.addWidget(rule())
 
         # download progress (only while the track is still coming in)
@@ -920,8 +968,9 @@ class ReviewPage(QWidget):
         self.btn_preview.setVisible(False)                 # downloaded tracks play in full; preview lives in Search
         sh.addStretch(1)
         self.spec_note = label("", "muted"); sh.addWidget(self.spec_note)
-        det.addLayout(sh)
-        self.spectrum = SpectrumView(80); det.addWidget(self.spectrum)
+        self._spec_head = QWidget(); self._spec_head.setLayout(sh); self._spec_head.hide()   # the picture shows the cutoff itself
+        det.addWidget(self._spec_head)
+        self.spectrum = SpectrumView(138); det.addWidget(self.spectrum)      # big: the part you read
         self.level_host = QWidget(); lv = hbox(self.level_host, spacing=12); lv.addWidget(label("LEVEL", "disptag"))
         self.level = LevelStrip(); lv.addWidget(self.level, 1)
         det.addWidget(self.level_host)
@@ -1041,7 +1090,7 @@ class ReviewPage(QWidget):
                 if w is not None and w.property("job_id"):
                     want = "true" if w.property("job_id") == self.job_id else "false"
                     if w.property("selected") != want:
-                        w.setProperty("selected", want); T.repolish(w)
+                        w.setProperty("selected", want); T.repolish_tree(w)
             return
         self._rail_key = key
         keep_scroll(self.rail_scroll, lambda: self._build_rail(jobs, analyses, steps))
@@ -1115,12 +1164,13 @@ class ReviewPage(QWidget):
                                   "Requested": "Asking the source…", "InProgress": "Receiving the file…",
                                   "Initializing": "Starting up the transfer…"}.get(msg, msg))
 
-        status = a.get("overall_status") if a and not busy else None
+        status = T.grade(a) if a and not busy else None
         if status:
             set_tag(self.verdict, T.GRADE_WORD[status]); self.verdict.setText(T.GRADE_LONG[status])
             issues = sum(1 for c in a["checks"] if c["status"] != "PASS")
             self.verdict_sub.setText({0: "Nothing to worry about", 1: "1 thing to check"}.get(issues, f"{issues} things to check")
-                                     if status != "FAIL" else "Can't be used")
+                                     if status not in ("FAIL", "CLUB") else
+                                     "Can't be used" if status == "FAIL" else "Fine file, won't work on a club system")
         elif job["state"] == J.ERROR:
             set_tag(self.verdict, "Error"); self.verdict.setText("Error")
             self.verdict_sub.setText(d["meta"])
@@ -1204,7 +1254,7 @@ class ReviewPage(QWidget):
         from ..media.clubcopy import needs_copy
         self.btn_club.setVisible(bool(a) and job["state"] in (J.READY, J.PROMOTED) and needs_copy(a.get("club")))
         self.btn_save.setVisible(ready and status == "PASS")
-        self.btn_anyway.setVisible(ready and status == "WARN")
+        self.btn_anyway.setVisible(ready and status in ("WARN", "CLUB"))
         for b in (self.btn_save, self.btn_anyway, self.btn_remove, self.btn_retry):
             b.setEnabled(True)                                 # a previous Download/Delete may have greyed them
         self.btn_cancel.setVisible(job["state"] == J.QUEUED)

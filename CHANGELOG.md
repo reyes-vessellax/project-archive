@@ -4,6 +4,143 @@ All notable changes to DigMart (formerly Pied Piper, DEADWAX, Project Archive). 
 The product name is the `APP_NAME` constant in `app/config.py`; when the final name is chosen, that
 one line changes and this file gets a note.
 
+## 0.9.34 (2026-11-12) — duplicates in Discover and For you, again
+
+- **Fix: one song still showed up several times.** 0.9.24 only caught track numbers like "01." and "A1 -". Real rows
+  still had seven copies of *Love Can't Turn Around* in For you, because each was spelled a little differently:
+  "Can't" / "Cant" / "Can-t", "'Jackmaster'" / "''Jackmaster''" / no quotes, "featuring" (only "feat." was
+  recognised), "[B1] Farley", "[04] Adonis", "01 Farley" and nested brackets like "(down break (remastered))".
+  "The same song" now ignores all of these, so each song shows once in a row and once on the page (For you
+  went from 18 tiles to 11 songs, Chicago jack from 20 to 15). The per-artist limit counts every spelling of an
+  artist as one artist. "808 State" is still read as a name, not a track number.
+
+## 0.9.33 (2026-11-11) — the tour, the guide and Help cover everything
+
+- **Tour:** a Batch step (paste a playlist link, Download and check, saved in a folder named after it);
+  NO CLUB and "waits until you decide" in the Queue steps; Download anyway for LOOK and NO CLUB; crates in
+  the Library step; Help & FAQ in the account step. A test checks every step still points at a real control
+  and that the tour shows every page.
+- **Last sign-up screen** says where to start (Discover previews, or Search) instead of only Search.
+- **Help & FAQ** opened projectarchive.app, a site under the old name that was never built. It now opens
+  the Getting Started guide that comes inside the app. The connection-problem box's Help goes straight to
+  Settings → Advanced → Connection.
+- **What's new** showed 0.3's notes; it now lists what's new.
+- **Getting Started guide:** a Batch page, NO CLUB, Download anyway, nothing expires, Help & FAQ, and a
+  "not connecting?" tip.
+
+## 0.9.32 (2026-11-11) — no more grey covers, no expiring tracks, "No club", smoother previews
+
+- **Discover card cover:** a track with no cover art showed a grey box in its card. It now shows the same
+  printed sleeve as the tile you tapped (the real cover replaces it if one arrives).
+- **Switching songs:** stopping a preview and starting the next one shared one "stop" switch, so the old song
+  kept loading and could start playing, or put its "busy / failed" message on the new song. Every preview now
+  has its own number; a preview you moved on from stops fetching and is ignored, and its clip is deleted.
+  Starting a preview stops what's playing right away. Previews have their own workers, so one that's still
+  tidying up never makes the next wait.
+- **Tracks no longer expire.** A checked track waits in the Queue until you keep or delete it (the
+  "Delete undecided tracks after" setting is gone). Rows that expired under older versions had no file left
+  to re-check, so they're taken off the Queue.
+- **"No club":** a track whose file is fine but fails the club checks (badly out of phase, or decks can't
+  load it) used to say Good. It now says **NO CLUB** (red) in the Queue and **Not club-ready** in the panel,
+  with Download anyway still there. Search marks that copy "not club-ready".
+
+## 0.9.31 (2026-11-11) — light mode Discover: the track card in an era row
+
+- Opening a track in one of the dark era rows (light mode) showed a light card with the era's white and yellow
+  words on it: the title and artist were almost invisible. The card now uses its normal ink there (dark title,
+  grey artist, crimson tags, green "ready" line), and dark mode is unchanged.
+- The screens kit renders this view too ("Discover, era track open").
+
+## 0.9.30 (2026-11-10) — light mode Queue: words you can read again
+
+- **Queue rows in light mode** showed white titles and artists on the light background (since 0.9.26's hover
+  change). Rows now read dark on light; only the row under the mouse, and the open track, turn the brand dark
+  red with white words (artist, tag pill and × included), the same in both themes.
+- The open track's highlight was set in three places three different ways; all go through one
+  `QueueRow.set_selected` now. The review rail's highlight recolours its words too.
+- New test: row text colours, plain / hover / selected, light and dark.
+
+## 0.9.29 (2026-11-10) — one design system, and the pages that didn't match it
+
+- **DESIGN.md:** DigMart's design system in one place (feeling, brand, colour tokens, type roles, layout and
+  interaction rules, words, the sleeves) so every new screen starts consistent.
+- **tools/screens.py:** `python -m tools.screens` renders every page in light and dark to one folder (a copy of
+  your library, or `--demo`), checks the Queue panel fits, and makes a sheet of the no-cover sleeves.
+- From the first review with it: Settings gets the masthead like every page; Wishlist and Batch get the emblem
+  empty state like Search (instead of small grey text); an empty era row no longer mentions "labels".
+
+## 0.9.28 (2026-11-10) — ♫ marks what's playing
+
+- In the Queue and the Library, a ♫ marks the track that's playing, so after you click into another track you can
+  still see where the music is coming from. It follows play, pause and stop.
+
+## 0.9.27 (2026-11-10) — the full logo is back
+
+- The top-left corner shows the full DigMart logo again: the burst and smiley with the DigMart wordmark (the dark
+  version in dark mode), instead of the mark on its own.
+
+## 0.9.26 (2026-11-10) — the brand red on hover
+
+- Hovering over a row in the Queue, the Library and Search now shows the solid dark red from the logo (with white
+  text), the same red as a selected row, instead of a faint pink.
+
+## 0.9.25 (2026-11-10) — real record sleeves
+
+- **Tracks without cover art get a real record sleeve:** eight sleeve photos (yellow, tan, cream, black, charcoal,
+  brick, crimson, green) with our emblem on the record's label, showing through the centre hole. The artist and
+  title are printed on the sleeve: ink that takes the paper's texture and wear, coloured to read on each one.
+  Dark mode uses the darker sleeves only.
+
+## 0.9.24 (2026-11-10) — no more duplicate tracks
+
+- **Fix: the same song showed more than once.** Track numbers stuck to names ("01. Mic Newman" and "03. Mic
+  Newman" were two artists; "01 - Too High" and "Too High" two titles), so copies of one song got their own tiles.
+  Leading track numbers are stripped from artists and titles (they read cleanly too), and "the same song" now
+  ignores track numbers, bracketed parts and punctuation. Every row is checked, including For you and the eras,
+  and each song appears once on the whole page. Rows saved before this are rebuilt.
+
+## 0.9.23 (2026-11-10) — fixes from an outside audit
+
+An independent audit (Codex) of security and data safety; every finding was checked against the code first.
+- **Fix (data safety): a preview could damage a finished download with the same file name.** Previews found their
+  partial file by name, in the downloads folder too; a finished file of that name could be padded, read as the
+  preview, then deleted. Files that were already there are never touched now.
+- **Start fresh** removes only DigMart's own files and folders, never anything else in its data folder.
+- **Router setup (UPnP)** only talks to the router that answered, on the local network, without following
+  redirects (a device on the network could otherwise point DigMart at other hosts).
+- **Rekordbox USB export** compares a same-name, same-size file's contents before reusing it.
+- **Updater** stays on https through redirects and checks the link again when downloading (the signature and
+  hash checks were already there).
+- Stale Discover lookups are pruned at start-up; the engine's log rotates at 5 MB like app.log.
+- The app now ships licence texts for every bundled Python package (licenses/ folder; LGPL/GPL for Qt).
+- Checked and not a problem: the database lock (every read already takes it).
+
+## 0.9.22 (2026-11-10) — Search redone, buttons with life, XDJs, fixes
+
+- **Search looks like the rest of the app:** the masthead (big title, thick rule), a big search box with a Search
+  button to match, "N results" as a section heading, and an empty page that shows our mark instead of grey text.
+- **Buttons and records have some life:** buttons rise with a shadow on hover (a soft yellow glow in dark mode), and
+  record tiles on Discover lift a few pixels, like pulling one out of the crate.
+- **XDJs, not just CDJs:** the club check says what plays where: MP3/WAV/AIFF on every CDJ and XDJ; FLAC on
+  CDJ-3000/NXS2 and newer XDJs (XDJ-RX3) but not older XDJs (RX2, RR) or pre-NXS2 CDJs; up to 48 kHz on most XDJs.
+  The CLUB badge reads DECKS instead of CDJ.
+- **Fix: Search columns can't be dragged any more** (dragging a border squashed the others); they share the width.
+- **Fix: Preview in Search** is allowed on every usable row (a copy that turns out busy is swapped for another ready
+  one), never stays stuck on "Getting preview…" (45 s at most), and every attempt is logged.
+- **Fix: Queue play button:** opening another track while one plays showed ❚❚ for the new track; it shows ▶ now.
+- **Fix (Windows): the spectrogram's play button and playhead now follow the track.** Paths were compared as text,
+  and Windows reports them with forward slashes, so "is this the track that's playing?" never matched there.
+
+## 0.9.21 (2026-11-10) — Dig the crate never gets stuck; a bigger spectrogram
+
+- **Fix: Dig the crate stuck on "Finding you a track…".** After Dig again with nothing loaded, the next track that
+  finished loading was only shown if the panel was empty, and it still held the previous track, so it waited
+  forever. Now it shows (and plays) the moment one is ready. It also keeps 5 ready instead of 3, loads two at once,
+  and gives busy sources another go instead of stopping once every track on the page was tried.
+- **Bigger spectrogram in the Queue** (138 px, was 80); the panel still fits without scrolling. The line repeating
+  bitrate / rate / "plays all the way through" is gone (the checks say it).
+- **Queue rows highlight on hover**, the same as the Library.
+
 ## 0.9.20 (2026-11-10) — one version for both of us
 
 Reyes's 0.9.19 joined with JR's work of the same day.

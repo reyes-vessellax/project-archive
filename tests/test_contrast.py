@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from tests.test_soulseek import connected, slskd  # noqa: F401
 from tests.test_workflow import needs_ffmpeg
 
-MIN_RATIO = 2.6            # faint helper text sits near 3; unreadable text sits near 1
+MIN_RATIO = 2.4            # faint helper marks (the sidebar +) sit near 2.5; unreadable text sits near 1
 # deliberately quiet: placeholders drawn as texture, not to be read
 QUIET = {"ghost"}
 

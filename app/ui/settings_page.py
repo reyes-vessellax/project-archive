@@ -25,11 +25,12 @@ class SettingsPage(QWidget):
         self.svc = svc
         outer, lay = page(spacing=0)
         root = vbox(self); root.addWidget(outer)
+        lay.addWidget(label("Settings", "pagetitle"))                       # the masthead, like every page
+        r_ = QFrame(); r_.setObjectName("mastRule"); r_.setFixedHeight(3); lay.addWidget(r_)
+        lay.addSpacing(18)
         body = hbox(spacing=48); lay.addLayout(body, 1)
 
         nav = vbox(spacing=2)
-        nav.addWidget(label("Settings", "h1"))
-        nav.addSpacing(10)
         self.nav_btns = {}
         for key, text in SECTIONS:
             b = button(text, "navitem", lambda _=False, k=key: self.show_section(k))
@@ -159,13 +160,11 @@ class SettingsPage(QWidget):
         self.mp3 = QSpinBox(); self.mp3.setRange(64, 320); self.mp3.setSuffix(" kbps")
         self.vbr = QSpinBox(); self.vbr.setRange(64, 320); self.vbr.setSuffix(" kbps")
         self.slots = QSpinBox(); self.slots.setRange(1, 16)
-        self.hours = QSpinBox(); self.hours.setRange(1, 24 * 30); self.hours.setSuffix(" hours")
         self.maxmb = QSpinBox(); self.maxmb.setRange(10, 8192); self.maxmb.setSuffix(" MB")
         self.exts = QLineEdit(); self.exts.setObjectName("monoinput")
         self._field(lay, "Warn if an MP3 is below", self.mp3)
         self._field(lay, "Warn if a VBR MP3 averages below", self.vbr)
         self._field(lay, "Check this many tracks at once", self.slots, "More is faster on a strong computer.")
-        self._field(lay, "Delete undecided tracks after", self.hours)
         self._field(lay, "Largest file to accept", self.maxmb)
         self._field(lay, "Accepted formats", self.exts, "Comma separated.")
         lay.addWidget(button("Save changes", "primary", self._save_settings), alignment=Qt.AlignLeft)
@@ -238,9 +237,10 @@ class SettingsPage(QWidget):
         self.router_btn = button("Open my router's page", "ghost", self._open_router)
         self.fw_btn = button("Allow through Windows Firewall", "ghost", self._allow_firewall)
         from ..core import firewall
-        self.fw_btn.setVisible(firewall.is_windows())
         for b in (self.test_btn, self.router_btn, self.fw_btn):
             acts.addWidget(b)
+        if not firewall.is_windows():
+            self.fw_btn.hide()          # never setVisible(True) here: a parentless button shown becomes its own window
         acts.addStretch(1)
         lay.addLayout(acts)
 
@@ -385,7 +385,7 @@ class SettingsPage(QWidget):
         self.library.setText(s.library_dir); self.share.setChecked(bool(s.share_folder)); self.incoming.setText(s.incoming_dir)
         self.embed_cover.setChecked(bool(getattr(s, "embed_cover", True)))
         self.mp3.setValue(s.mp3_min_kbps); self.vbr.setValue(s.vbr_min_avg_kbps); self.slots.setValue(s.max_concurrent_analyses)
-        self.hours.setValue(s.retention_hours); self.maxmb.setValue(s.max_file_mb); self.exts.setText(", ".join(s.extensions))
+        self.maxmb.setValue(s.max_file_mb); self.exts.setText(", ".join(s.extensions))
         self.theme.setCurrentIndex(1 if s.theme == "dark" else 0)
         self.own_user.setText(s.soulseek_own_username); self.own_pass.setText("")
         self.own_pass.setPlaceholderText("(unchanged)" if self.svc.manager.creds.get("soulseek_own_password") else "")
@@ -410,7 +410,7 @@ class SettingsPage(QWidget):
         s.embed_cover = self.embed_cover.isChecked()
         s.mp3_min_kbps, s.vbr_min_avg_kbps = self.mp3.value(), self.vbr.value()
         s.max_concurrent_analyses = self.slots.value()
-        s.retention_hours, s.max_file_mb = self.hours.value(), self.maxmb.value()
+        s.max_file_mb = self.maxmb.value()
         s.extensions = [e.strip().lower().lstrip(".") for e in self.exts.text().split(",") if e.strip()] or s.extensions
         s.theme = "dark" if self.theme.currentIndex() == 1 else "light"
         s.soulseek_own_username = self.own_user.text().strip()

@@ -179,6 +179,28 @@ def _sleeve_mark(i: int):
     return _MARKS[i]
 
 
+_SLEEVE_INK = {  # sleeve -> (ink colour, light ink?)
+    "yellow": ("#1a1a1a", False), "tan": ("#241c14", False), "cream": ("#1c1c1c", False),
+    "black": ("#efe9dc", True), "charcoal": ("#ffd700", True), "brick": ("#f6ead6", True),
+    "crimson": ("#fff3e3", True), "green": ("#f1e6c4", True)}
+_SLEEVE_PIX: dict = {}
+
+
+def _sleeve_names(theme: str) -> list:
+    """The sleeve photos on disk; dark mode leaves out the bright ones (they glare on a black page)."""
+    d = Path(__file__).parent / "brand_assets" / "sleeves"
+    have = [n for n in _SLEEVE_INK if (d / f"{n}.jpg").is_file()]
+    if theme == "dark":
+        have = [n for n in have if n not in ("yellow", "tan", "cream")]
+    return have
+
+
+def _sleeve_image(name: str) -> QPixmap:
+    if name not in _SLEEVE_PIX:
+        _SLEEVE_PIX[name] = QPixmap(str(Path(__file__).parent / "brand_assets" / "sleeves" / f"{name}.jpg"))
+    return _SLEEVE_PIX[name]
+
+
 SLEEVE_THEME = "light"          # set by the window when the theme changes
 # Dark mode: no cream or yellow sleeves glaring on a black page. (bg, text, sub, which mark colourway)
 _SLEEVES_DARK = [("#1c1c1c", "#ffd700", "#8a857a", 0),   # was black   -> soft black, yellow name
@@ -280,6 +302,56 @@ class CoverArt(QWidget):
         p.end()
 
     def _paint_sleeve(self, p, r):
+        """A real record sleeve (the brand's sleeve photos, our emblem on the label) with the artist and title
+        printed on it: ink that sinks into the paper and carries the sleeve's own scuffs."""
+        import zlib
+        lab, title, cat = self._sleeve
+        names = _sleeve_names(SLEEVE_THEME)
+        if not names:
+            return self._paint_flat_sleeve(p, r)
+        name = names[zlib.crc32(f"{lab}|{cat or title}".lower().encode()) % len(names)]
+        img = _sleeve_image(name)
+        p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawPixmap(r, img)
+        side = r.height()
+        pad = int(side * 0.075)
+        ink, light = _SLEEVE_INK[name]
+        from PySide6.QtGui import QFont, QFontMetrics, QPainterPath
+        f = QFont("Poppins"); f.setWeight(QFont.Black); f.setPixelSize(max(9, int(side * 0.074)))
+        f.setLetterSpacing(QFont.PercentageSpacing, 102)
+        fm = QFontMetrics(f)
+        width = r.width() - 2 * pad
+        words_ = (lab or "").upper().split()
+        lines, cur = [], ""
+        for w in words_:                                    # two lines at most, ending clear of the record
+            t = (cur + " " + w).strip()
+            if fm.horizontalAdvance(t) <= width or not cur:
+                cur = t
+            else:
+                lines.append(cur); cur = w
+        if cur:
+            lines.append(cur)
+        if len(lines) > 2:
+            lines = [lines[0], fm.elidedText(" ".join(lines[1:]), Qt.ElideRight, width)]
+        lines = [fm.elidedText(x, Qt.ElideRight, width) for x in lines]
+        path = QPainterPath()
+        y = r.top() + pad + fm.ascent()
+        for ln in lines:
+            path.addText(r.left() + pad, y, f, ln); y += int(fm.lineSpacing() * 0.92)
+        f2 = QFont("Open Sans"); f2.setWeight(QFont.DemiBold); f2.setPixelSize(max(8, int(side * 0.05)))
+        fm2 = QFontMetrics(f2)
+        path.addText(r.left() + pad, r.bottom() - pad - fm2.descent(), f2, fm2.elidedText(title or "", Qt.ElideRight, width))
+        p.save()
+        p.setPen(Qt.NoPen)
+        if light:                                           # light ink: a little see-through, like print on card
+            p.setOpacity(0.86); p.fillPath(path, QColor(ink))
+        else:                                               # dark ink soaks into the paper: multiply
+            p.setCompositionMode(QPainter.CompositionMode_Multiply); p.setOpacity(0.9); p.fillPath(path, QColor(ink))
+        p.setOpacity(0.5); p.setCompositionMode(QPainter.CompositionMode_Overlay)
+        p.setClipPath(path); p.drawPixmap(r, img)               # the sleeve's scuffs run across the letters too
+        p.restore()
+
+    def _paint_flat_sleeve(self, p, r):
         import zlib
         from PySide6.QtGui import QFont
         lab, title, cat = self._sleeve
@@ -414,6 +486,8 @@ class RecordCard(QFrame):
             b.setEnabled(True)
         self.set_preview_state("", "Plays on decks as listed. Check this file confirms the real quality and club-ready.")
         self.art.set_pixmap(None)
+        # no cover (yet, or ever): the same printed sleeve as the tile that was tapped, never a grey box
+        self.art.set_sleeve(r.artist[:30], r.title, r.catno)
 
     def update_meta(self, f):
         """Details that arrived after the card was shown (style, catalogue number)."""
@@ -475,7 +549,9 @@ class TrackTile(QFrame):
         self.track = t
         self._label_name = label_name
         self.setObjectName("cover"); self.setCursor(Qt.PointingHandCursor); self.setFixedWidth(158)
-        lay = vbox(self, (0, 0, 0, 6), 2)
+        lay = vbox(self, (0, 3, 0, 6), 2)
+        from .widgets import hover_fx
+        hover_fx(self, lift=True)                            # rises with a shadow on hover, like a record pulled out
         self.art = CoverArt(); self.art.setFixedSize(158, 158); lay.addWidget(self.art)
         self.art._hover_play = True
         self.art.set_sleeve(t.artist[:30] or t.folder.split(" - ")[0][:30], t.title, t.catno)   # rows aren't labels now
@@ -619,7 +695,7 @@ class CrateRow(QWidget):
         self.note.setVisible(not tracks)
         self.area.setVisible(bool(tracks))
         if not tracks:
-            self.note.setText("Nobody's sharing this in good quality right now. Tomorrow brings different labels.")
+            self.note.setText("Nobody's sharing these in good quality right now. Tomorrow brings different artists.")
         self.area.horizontalScrollBar().setValue(0)
         self._arrows()
 
@@ -912,7 +988,7 @@ class DiscoverPage(QWidget):
         self.spin_bar = SpinBar()
         self.spin_bar.play.connect(lambda c: self._spin_play())
         self.spin_bar.stop.connect(self._spin_play)
-        self._spins: list = []; self._spin_loading = False; self._spin_tried: set = set()
+        self._spins: list = []; self._spin_loading = 0; self._spin_tried: set = set(); self._spin_waiting = False
         from .player import Player
 
         def _player_changed():
@@ -1275,7 +1351,8 @@ class DiscoverPage(QWidget):
             self.stop_preview.emit()
         self.track_card.hide()
 
-    SPINS_READY = 3
+    SPINS_READY = 5                 # five loaded ahead: digging fast never runs dry
+    SPIN_PARALLEL = 2               # two loading at once (a busy source can take ~20 s)
 
     def _dig_again(self):
         self._dig_pressed = True
@@ -1287,6 +1364,7 @@ class DiscoverPage(QWidget):
         if self.spin_bar._previewing:
             Player.get().stop()
         if not self._spins:
+            self._spin_waiting = True                       # the next one to load is shown (and played) right away
             self.spin_bar.title.setText("Finding you a track…"); self.spin_bar.sub.setText("")
             self._prefetch_spins(); return
         f, wav = self._spins.pop(0)
@@ -1346,18 +1424,26 @@ class DiscoverPage(QWidget):
         """Keep SPINS_READY tracks loaded: pick from every row on the page, load its preview in the background,
         and only keep it if the preview actually came through (a busy or broken source never reaches Spin)."""
         import random
-        if self._spin_loading or len(self._spins) >= self.SPINS_READY:
-            if self.spin_bar.found is None and self._spins:
-                self.spin()
+        if (self.spin_bar.found is None or self._spin_waiting) and self._spins:
+            self._spin_waiting = False
+            self.spin()                                     # someone's waiting and one is ready: show it now
+        if self._spin_loading >= self.SPIN_PARALLEL or len(self._spins) + self._spin_loading >= self.SPINS_READY:
             return
+        from PySide6.QtCore import QTimer
         pool = [(name, tl.track) for name, row in self.rows.items() for tl in row.tiles]
-        tried = self._spin_tried
-        pool = [(n, t) for n, t in pool if t.best.key not in tried]
         if not pool:
+            QTimer.singleShot(3000, self._prefetch_spins)  # the rows are still filling: look again shortly
             return
-        name, t = random.choice(pool)
+        tried = self._spin_tried
+        fresh = [(n, t) for n, t in pool if t.best.key not in tried]
+        if not fresh:                                       # tried them all: busy sources get another go
+            tried.clear(); tried.update(f.best.key for f, _ in self._spins)
+            fresh = [(n, t) for n, t in pool if t.best.key not in tried]
+            if not fresh:
+                return
+        name, t = random.choice(fresh)
         tried.add(t.best.key)
-        self._spin_loading = True
+        self._spin_loading += 1
         svc, spin_dir = self.svc, self._spin_dir()
         cands = list(t.alts) or [t.best]
 
@@ -1374,17 +1460,18 @@ class DiscoverPage(QWidget):
             return None
 
         def then(res):
-            self._spin_loading = False
-            if res and not isinstance(res, Exception):
+            self._spin_loading = max(0, self._spin_loading - 1)
+            ok = bool(res) and not isinstance(res, Exception)
+            if ok:
                 c, wav, _start = res
                 t.best = c
                 f = self._found_for(name, t)
                 self._spins.append((f, wav))
                 self._save_spins()
-                if self.spin_bar.found is None:
+                if self.spin_bar.found is None or self._spin_waiting:     # "Finding you a track…": here it is
+                    self._spin_waiting = False
                     self.spin()
-            from PySide6.QtCore import QTimer
-            QTimer.singleShot(1500 if res else 4000, self._prefetch_spins)
+            QTimer.singleShot(300 if ok else 1500, self._prefetch_spins)
         self._run_aux(work, then)
 
     def _spin_dir(self) -> Path:
