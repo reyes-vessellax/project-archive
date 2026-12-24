@@ -52,9 +52,19 @@ def _logo(svc) -> QLabel:
     return lab
 
 
+def _busy(page, on: bool) -> None:
+    """Server calls take a moment: show it, and stop a second click, while the page waits for the answer."""
+    from PySide6.QtWidgets import QApplication
+    page.setEnabled(not on)
+    QApplication.setOverrideCursor(Qt.WaitCursor) if on else QApplication.restoreOverrideCursor()
+    if on:
+        QApplication.processEvents()
+
+
 class SignUpPage(QWidget):
     done = Signal()
     switch = Signal()             # go to sign-in
+    confirm = Signal(str, str)    # hosted: the account was made; (email, password) wait for the confirmation click
 
     def __init__(self, svc: ArchiveService):
         super().__init__()
@@ -65,9 +75,15 @@ class SignUpPage(QWidget):
         lay.addWidget(_steps(0))
         lay.addWidget(label("Create your account", "big"))
         lay.addWidget(label("Your account is how you sign in on any computer. Your music stays on your machine.", "muted", wrap=True))
+        self.invite = None
+        if svc.accounts.hosted:                              # the beta is by invitation: one code, one account
+            self.invite = self._field(lay, "Invite code", "The code from your invitation")
         self.name = self._field(lay, "Name", "Your name")
         self.email = self._field(lay, "Email", "you@example.com")
         self.pw = self._field(lay, "Password", "At least 10 characters", password=True)
+        old = svc.accounts.load()                            # an account from before the beta: keep what they typed then
+        if old and not old.extra.get("uid"):
+            self.name.setText(old.name); self.email.setText(old.email)
         lay.addWidget(label("Use a password you don't use anywhere else.", "faint"))
         self.error = label("", "muted"); self.error.setStyleSheet("color: #c43d3d;"); self.error.setWordWrap(True)
         lay.addWidget(self.error)
@@ -79,8 +95,11 @@ class SignUpPage(QWidget):
         lay.addLayout(row)
         lay.addWidget(label("By continuing you agree to the Terms of Service and Privacy Policy. A plan and payment "
                             "method are added later, from your account page.", "faint", wrap=True))
+        if svc.accounts.hosted:
+            lay.addWidget(label("This is a beta: if the app crashes, it sends us its log (no music, no passwords) so we "
+                                "can fix it. You can turn that off in Settings.", "faint", wrap=True))
         lay.addStretch(1)
-        for w in (self.name, self.email, self.pw):
+        for w in (self.name, self.email, self.pw) + ((self.invite,) if self.invite else ()):
             w.returnPressed.connect(self._submit)
 
     def _field(self, lay, title: str, placeholder: str, password: bool = False) -> QLineEdit:
@@ -94,12 +113,77 @@ class SignUpPage(QWidget):
         return e
 
     def _submit(self):
+        hosted = self.invite is not None
+        _busy(self, hosted)
         try:
-            self.svc.accounts.sign_up(self.name.text(), self.email.text(), self.pw.text())
+            self.svc.accounts.sign_up(self.name.text(), self.email.text(), self.pw.text(),
+                                      self.invite.text() if hosted else "")
         except AccountError as e:
             self.error.setText(str(e)); return
+        finally:
+            _busy(self, False)
         self.error.setText("")
+        if hosted:
+            self.confirm.emit(self.email.text().strip().lower(), self.pw.text())
+            self.pw.clear()
+        else:
+            self.done.emit()
+
+
+class ConfirmPage(QWidget):
+    """Hosted sign-up, second half: we emailed a link; once it's clicked, Continue signs in."""
+    done = Signal()
+    back = Signal()               # use a different email: back to sign-up
+    signin = Signal()             # the password is no longer in memory (the app was restarted): sign in by hand
+
+    def __init__(self, svc: ArchiveService):
+        super().__init__()
+        self.svc = svc
+        self._email, self._pw = "", ""
+        outer, lay = _centered()
+        root = vbox(self); root.addWidget(outer)
+        lay.addWidget(_logo(svc))
+        lay.addWidget(_steps(0))
+        lay.addWidget(label("Check your email", "big"))
+        self.text = label("", "muted", wrap=True); lay.addWidget(self.text)
+        self.error = label("", "muted"); self.error.setStyleSheet("color: #c43d3d;"); self.error.setWordWrap(True)
+        lay.addWidget(self.error)
+        row = hbox(spacing=14)
+        row.addWidget(button("I've confirmed it — continue", "primary", self._continue))
+        row.addWidget(button("Send it again", "link", self._resend))
+        row.addWidget(button("Use a different email", "link", self.back.emit))
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addWidget(label("Nothing in your inbox after a minute? Look in the spam folder.", "faint", wrap=True))
+        lay.addStretch(1)
+
+    def start(self, email: str, password: str) -> None:
+        self._email, self._pw = email, password
+        self.error.setText("")
+        self.text.setText(f"We sent a link to {email}. Click it to confirm the address is yours, then come back here.")
+
+    def _continue(self):
+        if not self._pw:
+            self.signin.emit(); return
+        _busy(self, True)
+        try:
+            self.svc.accounts.sign_in(self._email, self._pw)
+        except AccountError as e:
+            self.error.setText(str(e)); return
+        finally:
+            _busy(self, False)
+        self._pw = ""
         self.done.emit()
+
+    def _resend(self):
+        _busy(self, True)
+        try:
+            self.svc.accounts.resend_confirmation()
+            self.error.setText("Sent. It can take a minute to arrive.")
+        except AccountError as e:
+            self.error.setText(str(e))
+        finally:
+            _busy(self, False)
 
 
 class SignInPage(QWidget):
@@ -120,17 +204,39 @@ class SignInPage(QWidget):
         row = hbox(spacing=14)
         row.addWidget(button("Sign in", "primary", self._submit))
         row.addWidget(button("Create an account instead", "link", self.switch.emit))
+        if svc.accounts.hosted:
+            row.addWidget(button("Forgot your password?", "link", self._forgot))
         row.addStretch(1)
         lay.addLayout(row)
         lay.addStretch(1)
+        self.error.setWordWrap(True)
         self.pw.returnPressed.connect(self._submit)
+        a = svc.accounts.load()
+        if a and svc.accounts.hosted:
+            self.email.setText(a.email)
+            if svc.accounts.pending:
+                self.error.setText("Confirm your email first (click the link we sent you), then sign in here.")
 
     def _submit(self):
+        _busy(self, self.svc.accounts.hosted)
         try:
             self.svc.accounts.sign_in(self.email.text(), self.pw.text())
         except AccountError as e:
             self.error.setText(str(e)); return
+        finally:
+            _busy(self, False)
+        self.error.setText(""); self.pw.clear()
         self.done.emit()
+
+    def _forgot(self):
+        _busy(self, True)
+        try:
+            self.svc.accounts.send_password_reset(self.email.text())
+            self.error.setText("If that email has an account, a link to set a new password is on its way.")
+        except AccountError as e:
+            self.error.setText(str(e))
+        finally:
+            _busy(self, False)
 
 
 class LibraryPage(QWidget):
@@ -349,17 +455,29 @@ class Onboarding(CurrentStack):
     def __init__(self, svc: ArchiveService):
         super().__init__()
         self.svc = svc
-        self.signup = SignUpPage(svc); self.signin = SignInPage(svc)
+        self.signup = SignUpPage(svc); self.signin = SignInPage(svc); self.confirm = ConfirmPage(svc)
         self.library = LibraryPage(svc); self.ready = ReadyPage(svc); self.connecting = ConnectingPage(svc)
-        for w in (self.signup, self.signin, self.library, self.ready, self.connecting):
+        for w in (self.signup, self.signin, self.confirm, self.library, self.ready, self.connecting):
             self.addWidget(w)
+        self.signup.confirm.connect(lambda email, pw: (self.confirm.start(email, pw), self.setCurrentWidget(self.confirm)))
+        self.confirm.done.connect(self._after_account)
+        self.confirm.back.connect(lambda: self.setCurrentWidget(self.signup))
+        self.confirm.signin.connect(lambda: self.setCurrentWidget(self.signin))
         self.signup.switch.connect(lambda: self.setCurrentWidget(self.signin))
         self.signin.switch.connect(lambda: self.setCurrentWidget(self.signup))
         self.signup.done.connect(self._after_account)
         self.signin.done.connect(self._after_account)
         self.library.done.connect(lambda: self.setCurrentWidget(self.ready))
         self.ready.done.connect(self.finished.emit)
-        self.setCurrentWidget(self.signin if svc.accounts.load() else self.signup)
+        self.setCurrentWidget(self.first_page())
+
+    def first_page(self):
+        """Sign-in for someone the build already knows; sign-up otherwise (on a hosted build that includes an
+        account made before the beta, which has to register once with an invite)."""
+        a = self.svc.accounts.load()
+        if not a or (self.svc.accounts.hosted and not a.extra.get("uid")):
+            return self.signup
+        return self.signin
 
     def _after_account(self):
         if self.svc.settings.setup_done:

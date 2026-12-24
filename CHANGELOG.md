@@ -4,6 +4,25 @@ All notable changes to DigMart (formerly Pied Piper, DEADWAX, Project Archive). 
 The product name is the `APP_NAME` constant in `app/config.py`; when the final name is chosen, that
 one line changes and this file gets a note.
 
+## 0.9.36 (2026-12-18) — the beta accounts backend (not switched on yet)
+
+The code for hosted accounts is in place. **Nothing changes for anyone until a build is given a server address**
+(`BACKEND_URL` / `BACKEND_KEY` in `app/config.py`); without one the app keeps its local account exactly as before.
+Set-up steps: `docs/BETA_BACKEND.md`. What is still to do, and by whom: `docs/BETA_HANDOFF.md`.
+
+- **Invite-only sign-up:** a one-time invite code, then a confirmation email; the account opens once the link is
+  clicked. A code can be used once, even if two people try it at the same moment.
+- **Sign-in on any computer**, with "Forgot your password?". The app still opens with no internet from the copy
+  kept on the machine. An account made before the beta registers once and keeps its profile.
+- **Reports reach us:** Send a report uploads the zip instead of asking for an email, and after a crash the log is
+  sent on the next start (a setting in Advanced turns that off).
+- **Admin tool** (`python -m tools.beta.admin`): make invite codes, see who joined and when they were last seen,
+  switch an account off, read reports, back everything up.
+- **Database** (`backend/supabase/migrations`): accounts, invite codes, devices and reports, with rules so a user
+  only ever reaches their own rows. Tested against a real Postgres, not only on paper.
+- Also from 2026-11-10, now merged with 0.9.34: the Queue panel says "Downloading now", and a test checks every
+  page for unreadable text in light and dark mode.
+
 ## 0.9.35 (2026-11-18) — audit fixes (docs/audits/AUDIT_2026-11-18.md)
 
 - **Builds bundle only checked binaries.** FFmpeg (9.0.2) and the engine (slskd 0.26.2) are pinned by exact URL and
@@ -176,6 +195,10 @@ Reyes's 0.9.19 joined with JR's work of the same day.
   forward and back, and covers are scaled once instead of on every repaint.
 - **Queue rows in a small window:** a downloading row's progress bar and note shrink, and the note steps aside,
   before anything lands on the title. The "downloading · checking" note beside "Tracks" clips instead of overlapping.
+- **Readable in both modes:** a track's card opened inside one of Discover's dark era panels showed cream text on a
+  cream card in light mode; it now uses the card's own colours. Every page is checked for unreadable text in light
+  and dark mode by a test.
+- The Queue panel says "Downloading now" while a track downloads (rows keep the short DOWN tag).
 - **Connection panel** (Settings → Advanced): shows whether other people can reach you, with test, router page,
   Windows Firewall and port controls; a second way to open the port (NAT-PMP) when the router doesn't answer UPnP.
 - **Search:** every column can be dragged to size; an empty search says no results instead of "search was cancelled".

@@ -1,0 +1,89 @@
+<!doctype html>
+<!--
+  The one web page the beta needs: where the links in our emails land.
+    - "Confirm your email"  -> says it worked, go back to the app.
+    - "Reset your password" -> asks for a new password and saves it.
+  Host it anywhere static and free (Cloudflare Pages, GitHub Pages) at the domain, then put its address in the
+  Supabase dashboard as the Site URL and as a Redirect URL (docs/BETA_BACKEND.md, step 4).
+  Fill in the two values below first. The key is the PUBLISHABLE key, the same one the app carries.
+  NOT YET TRIED AGAINST A LIVE PROJECT: test both links once the project exists.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>DigMart</title>
+<style>
+  :root { --bg: #f6f4ef; --panel: #fbfaf7; --line: #e4e0d7; --text: #141414; --muted: #5f5a50; --accent: #dc143c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000; --panel: #0f0f0f; --line: #262626; --text: #fff; --muted: #a3a3a3; --accent: #ffd700; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--bg);
+         color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { width: 100%; max-width: 420px; background: var(--panel); border: 1px solid var(--line);
+         border-left: 4px solid var(--accent); border-radius: 3px; padding: 28px; }
+  h1 { margin: 0 0 8px; font-size: 26px; letter-spacing: -0.5px; }
+  p { margin: 0 0 16px; color: var(--muted); }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input { width: 100%; padding: 10px 12px; font: inherit; color: inherit; background: var(--bg);
+          border: 1px solid var(--line); border-radius: 3px; margin-bottom: 14px; }
+  button { font: inherit; font-weight: 700; padding: 10px 20px; border: 0; border-radius: 3px; cursor: pointer;
+           background: var(--text); color: var(--bg); }
+  button:disabled { opacity: .5; cursor: default; }
+  #note { min-height: 1.5em; color: var(--accent); margin: 12px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">DigMart</h1>
+  <p id="text">One moment…</p>
+  <form id="form" hidden>
+    <label for="pw">New password</label>
+    <input id="pw" type="password" minlength="10" maxlength="256" autocomplete="new-password" required>
+    <button id="go" type="submit">Save password</button>
+  </form>
+  <p id="note" role="status"></p>
+</main>
+<script>
+  const BACKEND_URL = "";      // https://<project>.supabase.co
+  const BACKEND_KEY = "";      // the publishable key
+
+  const $ = id => document.getElementById(id);
+  const show = (title, text) => { $("title").textContent = title; $("text").textContent = text; };
+  const p = new URLSearchParams(location.hash.slice(1) || location.search.slice(1));
+  const token = p.get("access_token"), kind = p.get("type"), problem = p.get("error_description");
+  history.replaceState(null, "", location.pathname);          // the token doesn't stay in the address bar or history
+
+  if (problem) {
+    show("That link didn't work", "It may have expired or been used already. Ask for a new one from the app.");
+  } else if (kind === "recovery" && token) {
+    show("Set a new password", "At least 10 characters. Use one you don't use anywhere else.");
+    $("form").hidden = false;
+    $("form").addEventListener("submit", async e => {
+      e.preventDefault();
+      $("go").disabled = true; $("note").textContent = "";
+      try {
+        const r = await fetch(BACKEND_URL + "/auth/v1/user", {
+          method: "PUT",
+          headers: { "apikey": BACKEND_KEY, "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+          body: JSON.stringify({ password: $("pw").value })
+        });
+        if (!r.ok) throw new Error();
+        $("form").hidden = true;
+        show("Password saved", "Go back to DigMart and sign in with your new password.");
+      } catch {
+        $("go").disabled = false;
+        $("note").textContent = "That didn't save. The link may have expired: ask for a new one from the app.";
+      }
+    });
+  } else if (kind === "signup" || kind === "invite" || kind === "email_change" || token) {
+    show(kind === "email_change" ? "Email changed" : "Email confirmed",
+         "You're all set. Go back to DigMart and continue.");
+  } else {
+    show("DigMart", "Nothing to do here. Open the DigMart app to sign in.");
+  }
+</script>
+</body>
+</html>

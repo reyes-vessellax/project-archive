@@ -312,6 +312,13 @@ QFrame#eraPanel QLabel#fmtbadge {{ color: #4cc38a; }}
 QFrame#eraPanel QLabel#secTag, QFrame#eraPanel QLabel#tilemeta {{ color: #ffd700; }}
 QFrame#eraPanel QLabel#tileNum {{ color: #ffd700; }}
 QFrame#eraPanel QWidget#page {{ background: transparent; }}
+/* a card opened inside an era panel is an ordinary card again: the panel's light-on-dark text must not leak into it */
+QFrame#eraPanel QFrame#spin QLabel, QFrame#eraPanel QFrame#spinbar QLabel {{ color: {c['text']}; }}
+QFrame#eraPanel QFrame#spin QLabel#spinartist, QFrame#eraPanel QFrame#spin QLabel#muted, QFrame#eraPanel QFrame#spinbar QLabel#muted,
+QFrame#eraPanel QFrame#spin QLabel#mono {{ color: {c['muted']}; }}
+QFrame#eraPanel QFrame#spin QLabel#faint, QFrame#eraPanel QFrame#spinbar QLabel#faint {{ color: {c['faint']}; }}
+QFrame#eraPanel QFrame#spin QLabel#tilemeta, QFrame#eraPanel QFrame#spin QLabel#secTag, QFrame#eraPanel QFrame#spinbar QLabel#tilemeta {{ color: {c['accent']}; }}
+QFrame#eraPanel QFrame#spin QLabel#copyline, QFrame#eraPanel QFrame#spin QLabel#fmtbadge {{ color: {c['pass_']}; }}
 QFrame#eraPanel QScrollArea {{ background: transparent; }}
 /* the track card opened inside an era panel is a normal card again (its own background): normal ink, not the era's light/yellow */
 QFrame#eraPanel QFrame#spin QLabel {{ color: {c['text']}; }}

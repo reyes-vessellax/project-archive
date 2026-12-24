@@ -1175,7 +1175,7 @@ class ReviewPage(QWidget):
             set_tag(self.verdict, "Error"); self.verdict.setText("Error")
             self.verdict_sub.setText(d["meta"])
         else:
-            set_tag(self.verdict, d["tag"]); self.verdict.setText(d["tag"] if busy else "")
+            set_tag(self.verdict, d["tag"]); self.verdict.setText({"Down": "Downloading now"}.get(d["tag"], d["tag"]) if busy else "")   # rows keep the short DOWN tag
             self.verdict_sub.setText("" if busy else (job.get("message") or ""))   # no percentages or step text
         if a and not busy:
             f, dec = a["facts"], a.get("decode") or {}
