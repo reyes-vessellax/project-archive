@@ -4,6 +4,13 @@ All notable changes to DigMart (formerly Pied Piper, DEADWAX, Project Archive). 
 The product name is the `APP_NAME` constant in `app/config.py`; when the final name is chosen, that
 one line changes and this file gets a note.
 
+## 0.9.37 (2026-12-27) — BPM from the drum sections
+
+- **BPM listens to the main drum sections.** A long vocal intro or a breakdown no longer has a say; a track with no
+  clear drum section is still measured whole. Tracks already analysed keep their BPM until they are analysed again.
+- **Key still listens to the whole track,** because drum sections alone scored lower on human-checked keys
+  (52.3% vs 55.8% exact, 604 clips). Details: `tools/keytrain/README.md`.
+
 ## 0.9.36 (2026-12-18) — the beta accounts backend (not switched on yet)
 
 The code for hosted accounts is in place. **Nothing changes for anyone until a build is given a server address**

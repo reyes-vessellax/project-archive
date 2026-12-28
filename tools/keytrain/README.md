@@ -38,6 +38,18 @@ Settings were chosen on 200 held-back MTG clips only, so the Key-set score is a 
 A hidden layer (8–32 units) did not beat the linear model at this data size.
 On JR's own 97 tracks, agreement with Rekordbox was 58% (model) vs 61% (current), within noise.
 
+## Confirmed on Reyes's Mac (2026-12-27)
+
+Exact key on all 604 GiantSteps Key clips, whole clip vs only the seconds where the drums play:
+
+| Method | Whole clip | Drum sections only |
+|---|---|---|
+| DigMart now | 55.8% (weighted 64.3%) | 52.3% (61.3%) |
+| Trained on MTG | 63.7% (71.2%) | 62.7% (70.5%) |
+
+On 37 full-length tracks with key tags, the current method matched 23 and the trained model 16. The sample is small,
+but like JR's 97 tracks it gives no sign that the gain on 2-minute previews carries over to full tracks.
+
 ## Licensing
 
 Not yet shipped in the app. The weights are learned from Beatport audio and from GiantSteps labels

@@ -62,6 +62,38 @@ def test_bpm_fractional():
     assert got is not None and abs(got - 123.5) <= 0.2
 
 
+def _vocal_intro(seconds: int) -> np.ndarray:
+    """A wavering, gated voice-like tone: no kick, no hats."""
+    t = np.arange(seconds * SR) / SR
+    phase = 2 * np.pi * np.cumsum(280 + 25 * np.sin(2 * np.pi * 0.7 * t) + 8 * np.sin(2 * np.pi * 5.5 * t)) / SR
+    gate = np.convolve((np.sin(2 * np.pi * 0.37 * t) > 0).astype(float), np.ones(1500) / 1500, "same")
+    return 0.4 * gate * sum(np.sin(h * phase) / h for h in range(1, 9))
+
+
+@pytest.mark.parametrize("intro,body", [(60, 120), (120, 45)])
+def test_bpm_listens_to_the_drums_not_the_vocal_intro(intro, body):
+    y = np.concatenate([_vocal_intro(intro), _kick_track(124.0, body)]).astype(np.float32)
+    on = musical.drum_seconds(y)
+    assert abs(int(np.argmax(on)) - intro) <= 4 and on[intro + 4:].all()
+    assert musical.estimate_bpm(y, drums=on) == pytest.approx(124.0, abs=0.1)
+    assert musical.analyze_samples(y).bpm == pytest.approx(124.0, abs=0.1)
+
+
+def test_other_sections_have_no_say_in_the_bpm():
+    """A long intro ticking at another tempo wins when the whole track counts, and must not when the drums do."""
+    ticks = _kick_track(100.0, 150)
+    ticks = np.diff(ticks, prepend=0.0) * 0.5
+    y = np.concatenate([ticks, _kick_track(128.0, 60)]).astype(np.float32)
+    on = np.arange(210) >= 150
+    assert musical.estimate_bpm(y) != pytest.approx(128.0, abs=0.5)
+    assert musical.estimate_bpm(y, drums=on) == pytest.approx(128.0, abs=0.1)
+
+
+def test_no_clear_drums_uses_the_whole_track():
+    assert musical.drum_seconds(np.zeros(SR * 60, dtype=np.float32)).all()
+    assert musical.drum_seconds(_kick_track(124.0, 20).astype(np.float32)).all()
+
+
 def test_key_minor_and_camelot():
     y = (_chord(A_MINOR, 30) * 0.5).astype(np.float32)
     key, camelot, conf = musical.estimate_key(y)
