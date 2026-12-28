@@ -95,3 +95,22 @@ def test_rows_fill_once_signed_in_without_any_other_event(service, monkeypatch):
     while time.monotonic() < end:
         app.processEvents(); time.sleep(0.02)
     assert len(asked) == 5 and all(d.rows[n].tiles for n, k in d._row_kind.items() if k == "STYLE")
+
+
+def test_an_era_and_a_style_with_the_same_name_never_share_a_day(service, monkeypatch):
+    """"Ghetto house" is both: on days that picked both, the page searched it twice and one row stayed empty."""
+    from PySide6.QtWidgets import QApplication
+    from app.core import rows as R
+    from app.ui.discover_page import DiscoverPage
+    app = QApplication.instance() or QApplication([])
+    name = "Ghetto house"
+
+    def clash_day(items, n, day, salt=""):                                 # the shared name is always drawn first
+        return sorted(items, key=lambda x: (x["name"] if isinstance(x, dict) else x) != name)[:n]
+    monkeypatch.setattr(R, "todays", clash_day)
+    d = DiscoverPage(service); d.resize(1300, 900); d.show()
+    d.era = ""; d._loaded_for = "not yet"; d.refresh(service.jobs()); app.processEvents()
+    kinds = list(d._row_kind.values())
+    assert d._row_kind[name] == "ERA"
+    assert (kinds.count("FORYOU"), kinds.count("ERA"), kinds.count("STYLE")) == (1, 3, 5)
+    assert d.styles_box.count() == 5 and d.eras_box.count() == 3           # every row on the page is a tracked one

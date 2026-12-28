@@ -10,6 +10,8 @@ one line changes and this file gets a note.
   clear drum section is still measured whole. Tracks already analysed keep their BPM until they are analysed again.
 - **Key still listens to the whole track,** because drum sections alone scored lower on human-checked keys
   (52.3% vs 55.8% exact, 604 clips). Details: `tools/keytrain/README.md`.
+- **Discover never shows "Ghetto house" twice.** It is both an era and a style; on days that picked both, it was
+  searched twice and one of the two rows stayed empty. The era row now wins and another style takes the free place.
 
 ## 0.9.36 (2026-12-18) — the beta accounts backend (not switched on yet)
 
