@@ -1175,7 +1175,7 @@ class ReviewPage(QWidget):
             set_tag(self.verdict, "Error"); self.verdict.setText("Error")
             self.verdict_sub.setText(d["meta"])
         else:
-            set_tag(self.verdict, d["tag"]); self.verdict.setText(d["tag"] if busy else "")
+            set_tag(self.verdict, d["tag"]); self.verdict.setText({"Down": "Downloading now"}.get(d["tag"], d["tag"]) if busy else "")   # rows keep the short DOWN tag
             self.verdict_sub.setText("" if busy else (job.get("message") or ""))   # no percentages or step text
         if a and not busy:
             f, dec = a["facts"], a.get("decode") or {}
@@ -1223,7 +1223,7 @@ class ReviewPage(QWidget):
                 self.spectrum.clear_view("Spectrogram unavailable." if job["state"] not in J.FINAL else "Staged copy removed.")
             cut = a.get("cutoff_hz")
             self.spec_note.setText(f"Energy reaches about {cut / 1000:.1f} kHz" if cut else "")
-            from .widgets import club_badges, club_heading
+            from .widgets import club_badges
             club = (a.get("club") or {}).get("checks") or []
             # every check with what it found (problems first); the facts boxes are small so it all fits
             rows = sorted(a["checks"], key=lambda c: {"FAIL": 0, "WARN": 1, "PASS": 2}[c["status"]])

@@ -150,7 +150,6 @@ PyInstaller.__main__.run(args)
 
 
 # ------------------------------------------------------------------ tidy the output folder
-import fnmatch  # noqa: E402
 import shutil  # noqa: E402
 
 out = Path("dist") / (APP_NAME + (".app" if sys.platform == "darwin" else ""))

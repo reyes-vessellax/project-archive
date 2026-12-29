@@ -44,3 +44,13 @@ def test_settings_and_account_coexist(service):
     assert service.accounts.load().email == "a@b.co"          # saving settings keeps the account
     from app.config import Settings
     assert Settings.from_dict(service.db.load_settings()).theme == "dark"
+
+
+def test_older_weaker_hash_is_upgraded_at_sign_in(store):
+    from app.core import account as A
+    a = store.sign_up("Reyes M", "r@example.com", "a-long-password")
+    a.password_hash = A._hash("a-long-password", iterations=200_000)      # what 0.9.34 and earlier stored
+    store.save(a)
+    store.sign_in("r@example.com", "a-long-password")
+    assert A._iterations(store.load().password_hash) == A.ITERATIONS
+    store.sign_in("r@example.com", "a-long-password")                      # still signs in after the upgrade

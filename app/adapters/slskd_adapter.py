@@ -19,7 +19,7 @@ import re
 import threading
 import uuid
 from pathlib import Path
-from urllib import error, parse, request
+from urllib import parse
 
 from ..core.safety import clean_text, safe_filename
 from .base import Candidate, ConnectorError, ConnectorStatus, SearchResult, SourceAdapter, Transfer, parse_track

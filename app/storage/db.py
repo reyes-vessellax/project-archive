@@ -94,6 +94,7 @@ class Database:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._job_writes = 0                     # bumps on every job write: timestamps are only to the second
+        self._shape_writes = 0                   # bumps on job writes that aren't just download progress
         self._con = sqlite3.connect(str(path), check_same_thread=False)
         self._con.row_factory = sqlite3.Row
         self._con.execute("PRAGMA journal_mode=WAL")
@@ -132,12 +133,31 @@ class Database:
         with self._lock, self._con:
             self._con.execute(f"INSERT INTO jobs ({cols}) VALUES ({', '.join('?' * len(job))})", tuple(job.values()))
             self._job_writes += 1
+            self._shape_writes += 1
 
     def jobs_version(self) -> str:
         """Changes whenever any job row changes: cheap cache key."""
         with self._lock:
             row = self._con.execute("SELECT COUNT(*), MAX(updated_at) FROM jobs").fetchone()
         return f"{row[0]}:{row[1]}:{self._job_writes}"
+
+    # fields a download rewrites on every poll; a write of only these doesn't change what the job *is*
+    PROGRESS_FIELDS = frozenset({"progress", "message", "updated_at", "transfer_id"})
+
+    def shape_version(self) -> int:
+        """Changes when a job is added or changes state, name, path or source; NOT on download progress ticks.
+        In-process counter: cheap enough to call on every click."""
+        return self._shape_writes
+
+    def have_rows(self) -> list[dict]:
+        """What "already have it" needs: every Library track and every job still in the queue, with the
+        bitrate/lossless facts of kept tracks, in ONE query (no per-track JSON parsing, no row limit)."""
+        q = """SELECT j.id, j.state, j.original_name, j.remote_user, j.remote_path, j.updated_at,
+                      a.bitrate AS bitrate_bps, a.bitrate_mode
+               FROM jobs j LEFT JOIN analyses a ON a.job_id = j.id
+               WHERE j.state NOT IN ('REJECTED', 'CANCELLED', 'EXPIRED')"""
+        with self._lock:
+            return [dict(r) for r in self._con.execute(q).fetchall()]
 
     def library_version(self) -> str:
         """Changes only when saved (PROMOTED) tracks change, not on every download progress tick."""
@@ -151,6 +171,8 @@ class Database:
         with self._lock, self._con:
             self._con.execute(f"UPDATE jobs SET {sets} WHERE id = ?", (*fields.values(), job_id))
             self._job_writes += 1
+            if not fields.keys() <= self.PROGRESS_FIELDS:
+                self._shape_writes += 1
 
     def job(self, job_id: str) -> dict | None:
         with self._lock:

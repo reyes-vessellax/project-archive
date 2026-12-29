@@ -363,7 +363,6 @@ class CoverArt(QWidget):
         p.fillRect(r, QColor(bg))
         p.setRenderHint(QPainter.Antialiasing); p.setRenderHint(QPainter.SmoothPixmapTransform)
         side = r.height()
-        c = r.center()
         # The centre circle of a record sleeve, dead centre of the square, with our mark inside it: the smiley's own
         # centre on the circle's centre (it sits at 49.3% across, 69% down the mark file, not the image's middle) and
         # scaled so the whole starburst stays inside the circle. The name ends above it, the title starts below it.
@@ -1095,17 +1094,21 @@ class DiscoverPage(QWidget):
             self._loading: set = set()
             self._pending: dict[str, int] = {}             # searches still to land, per row
         from ..core import rows as R
-        from ..core.eras import ERAS, STYLES
+        from ..core.eras import STYLES
         from ..core.eras import genre as find_genre
         self._day = day = date.today().toordinal()
         g = find_genre(self.era) if self.era else None
         eras_by_key = {e["key"]: e for e in ERAS}
         if g:
             eras = [eras_by_key[k] for k in g.get("eras", []) if k in eras_by_key]
-            styles = list(g["styles"])
         else:
             eras = R.todays(ERAS, 3, day, "eras")
-            styles = R.todays(STYLES, 5, day, "styles")
+        # Rows are kept by name, and "Ghetto house" is both an era and a style: when its era is on the page, the
+        # style steps aside (both at once searched it twice and left one of the two rows empty).
+        era_names = {e["name"] for e in eras}
+        styles = [st for st in (g["styles"] if g else STYLES) if st not in era_names]
+        if not g:
+            styles = R.todays(styles, 5, day, "styles")
         names = ([("For you", "FORYOU")] if not g else []) + [(e["name"], "ERA") for e in eras] + \
                 [(st, "STYLE") for st in styles]
         self._row_kind = {n: tag for n, tag in names}
@@ -1938,7 +1941,7 @@ class DiscoverPage(QWidget):
         here = self.stack.currentWidget()
         if here is not self.find_view:
             self._history.append(("find", q, here))
-        self.find_note.setText(f"In Discover  ·  back takes you to where you were")
+        self.find_note.setText("In Discover  ·  back takes you to where you were")
         self.stack.setCurrentWidget(self.find_view)
 
     def back(self):

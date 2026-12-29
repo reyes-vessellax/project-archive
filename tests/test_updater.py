@@ -26,8 +26,10 @@ def keys():
     return pem, pub
 
 
-def manifest(version="9.9.9", url="https://dl.example/app.zip", data=b"zipbytes"):
+def manifest(version="9.9.9", url="https://dl.example/app.zip", data=b"zipbytes", issued_at=None):
+    from datetime import datetime, timezone
     return {"version": version, "notes": "New things",
+            "issued_at": issued_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "assets": {U.platform_key(): {"url": url, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}}}
 
 
@@ -172,3 +174,22 @@ def test_download_refuses_a_non_https_link_and_https_redirects_only():
     h = net._HttpsOnlyRedirects()
     with pytest.raises(urllib.error.URLError):
         h.redirect_request(None, None, 302, "Found", {}, "http://example.com/evil.zip")
+
+
+def test_stale_undated_or_future_manifests_are_refused(keys):
+    """A replayed old manifest (genuinely signed) can't freeze users on an old version forever."""
+    from datetime import datetime, timedelta, timezone
+    pem, pub = keys
+    now = datetime.now(timezone.utc)
+    serve = lambda m: (lambda url: json.dumps(U.sign_manifest(m, pem)).encode())
+    old = manifest(issued_at=(now - timedelta(days=U.MAX_MANIFEST_AGE_DAYS + 1)).isoformat())
+    with pytest.raises(U.UpdateError):
+        U.check("https://x/latest.json", fetch=serve(old), public_key_b64=pub, local_version="0.1.0")
+    undated = manifest(); undated.pop("issued_at")
+    with pytest.raises(U.UpdateError):
+        U.check("https://x/latest.json", fetch=serve(undated), public_key_b64=pub, local_version="0.1.0")
+    future = manifest(issued_at=(now + timedelta(days=5)).isoformat())
+    with pytest.raises(U.UpdateError):
+        U.check("https://x/latest.json", fetch=serve(future), public_key_b64=pub, local_version="0.1.0")
+    fresh = manifest(issued_at=(now - timedelta(days=10)).isoformat())
+    assert U.check("https://x/latest.json", fetch=serve(fresh), public_key_b64=pub, local_version="0.1.0") is not None

@@ -3,12 +3,14 @@
 Order is roughly the order to build. Each item says what "done" looks like.
 
 ## 1. Already-have-it check (subtle)
+**Status:** Done ("You may already have this"; whole-Library index since 0.9.35).
 Before a request goes out, look for the same track in the library and the queue: same hash, or same
 parsed artist+title (fuzzy, ignoring mix words), or the same remote file. If found, the **Check this
 file** button turns grey with a one-line note under it — *"You may already have this: Dance It Out · 320
 · June"* — and a **second click** sends it anyway. No dialog. Same note on the queue row.
 
 ## 2. Wishlist (standing searches)
+**Status:** Done (Wishlist page, quality gate, shared search budget).
 - "Watch this search" from the Search page: the query is saved and re-run on a slow cadence
   (every 20–30 min, jittered; the network punishes chatty clients), plus on app start.
 - **Quality gate** for a match, all of which must hold: every query word present; accepted format;
@@ -29,6 +31,7 @@ and offers "Update and restart". Code signing is the business-side prerequisite 
 issued to the legal entity).
 
 ## 4. Network status + smoother intro
+**Status:** Done (engine watchdog, Connected / Reconnecting… / Offline).
 - Status dot follows the engine live: Connected / Reconnecting… / Offline. Engine death or a dropped
   network reconnects on its own; no restart needed. Test by pulling the cable.
 - The sign-up → "Getting things ready" → tour sequence gets proper transitions (cross-fades, no jumps
@@ -54,11 +57,13 @@ Per-user memory: deliveries, failures, average speed. Shown as a right-most "Sou
 sink.
 
 ## 7. Silent pre-checks
+**Status:** Done (non-audio files stop before the decode).
 Before the spectrum step, a quick pass with no UI of its own but with the progress bar moving:
 magic bytes vs extension, archive/executable detection, size vs duration sanity, tag header sanity,
 truncated-file check. A failure short-circuits to Broken with the reason.
 
 ## 8. Accounts backend (approaching beta)
+**Status:** Not started. Blocks billing and paid launch.
 Hosted accounts so the same login works on any machine: a small API (auth, profile, plan, device
 list) with the local account becoming a cached copy. Billing UI stays inert until the provider is
 chosen. **Flag — attorney:** terms of service, privacy policy, data residency for user emails.
@@ -69,4 +74,5 @@ Settings → "Send a report": zips app.log + engine.log (+ optional note) and up
 Until the backend exists, it just gathers the zip for the user to send.
 
 ## 10. Installer, signing, macOS, EULA
+**Status:** Installer done; signing, notarization and EULA not started (need the legal entity).
 Known; see DECISIONS_AND_FLAGS.md for the attorney flags.

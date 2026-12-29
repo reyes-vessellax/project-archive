@@ -8,7 +8,6 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from ..config import APP_NAME
-from . import theme as T
 
 
 # The DigMart mark is the artwork from the brand kit itself (app/ui/brand_assets/), never a redraw.

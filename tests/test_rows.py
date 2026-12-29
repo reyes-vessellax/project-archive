@@ -191,3 +191,21 @@ def test_spellings_quotes_and_bracketed_numbers_dont_make_a_song_twice():
     # one artist however it's spelled, for the per-artist limit too
     out = R.tidy([t("Farley 'Jackmaster' Funk", "It's U"), t("Farley Jackmaster Funk", "The Acid Life")], per_artist=1)
     assert len(out) == 1
+
+
+def test_record_name_and_number_in_front_of_the_title_dont_make_a_song_twice():
+    """Real Kassem Mosse rows: "Workshop 32 - 01 A1" and "A1" were two tiles."""
+    from types import SimpleNamespace as N
+    assert R.same_song(N(artist="Kassem Mosse", title="Workshop 32 - 01 A1")) == R.same_song(N(artist="Kassem Mosse", title="A1"))
+    assert R.same_song(N(artist="X", title="Song - 12 Inch Mix")) != R.same_song(N(artist="X", title="Other - 12 Inch Mix"))
+
+
+def test_record_number_rule_never_turns_titles_into_bare_mix_words():
+    """"Song (2009 - 01 Edit)" and "Track - 09 Version" are not the songs "edit" and "version"."""
+    from types import SimpleNamespace as N
+    k = lambda title: R.same_song(N(artist="X", title=title))
+    assert k("Song (2009 - 01 Edit)") != k("Other (2010 - 02 Edit)")
+    assert k("Track - 09 Version") != k("Another - 09 Version")
+    assert k("Love - 01 Extended Mix") != k("Hate - 01 Extended Mix")
+    assert k("Workshop 32 - 01 A1") == k("A1")                       # the real case still merges
+    assert k("Side A - 01 Intro - 02 Nightdrive") == k("Nightdrive")

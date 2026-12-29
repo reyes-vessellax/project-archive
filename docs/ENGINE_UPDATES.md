@@ -17,6 +17,9 @@ on the branch, ship the engine update first, on its own, so it can be traced and
    (`slskd.yml`) and the licence.
 2. **Change the version in one place:** `ENGINE_VERSION` in `app/config.py`.
    The CI builds (Windows and both macOS chips) and the local build script read it from there.
+   **Also update `packaging/vendor.lock.json`:** `slskd_version`, and each platform's slskd `url` + `sha256`
+   (the release page lists every asset's SHA-256; `gh release view X.Y.Z -R slskd/slskd --json assets` prints
+   them). `fetch_vendor.py` refuses to build if the lock and `ENGINE_VERSION` disagree or a hash doesn't match.
 3. **Update the three places that print it for people:** the thanks comment at the top of
    `app/core/slskd_manager.py`, and the version in the table and paragraph at the bottom of `README.md`.
    (`tests/test_engine_version.py` fails if any of them is out of step.)

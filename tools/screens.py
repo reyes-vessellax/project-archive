@@ -169,7 +169,7 @@ def _demo_library(svc, J) -> None:
         db.insert_job(id=jid, source_kind="manual", original_name=f"{a} - {t}.flac",
                       state=J.READY if i < 2 else J.PROMOTED, created_at=when, updated_at=when)
         db._con.execute("INSERT INTO analyses (job_id, overall_status, analysis_json) VALUES (?,?,?)", (jid, "PASS", json.dumps({
-            "overall_status": "PASS", "meta": {"artist": a, "title": t, "label": lab, "year": 1987 + i},
+            "overall_status": "PASS", "meta": {"artist": a, "title": t, "label": lab, "year": str(1987 + i)},
             "music": {"bpm": bpm, "camelot": cam, "key": "A minor"},
             "facts": {"container": "flac", "duration_s": 400 + i * 20, "sample_rate_hz": 44100, "channels": 2},
             "checks": [{"id": "x", "status": "PASS", "title": "Plays all the way through", "message": "Decoded with no errors."}]})))

@@ -1,5 +1,10 @@
 # Handoff: DigMart, v0.6.0 (builds 0.6.0.N)
 
+> **Current as of 0.9.34 (2026-11-18):** the suite is ~360 tests (~4 min); third-party binaries are pinned and
+> SHA-256-checked in `packaging/vendor.lock.json` (CI fetches them with `packaging/fetch_vendor.py`; to move FFmpeg
+> or slskd, edit the lock, see its comment); the update manifest carries a signed `issued_at` and apps ignore one
+> older than 90 days. Audit notes: `docs/audits/`. The rest of this page describes 0.6.0 and is kept for history.
+
 For: Chris (chris-gooding) and his assistant, picking the project back up after 0.5.8.
 From: Reyes and the assistant that built 0.6.0 with him (on top of Chris's 0.2 to 0.5.8 work).
 
@@ -71,7 +76,7 @@ New dependencies: `mutagen`, `yt-dlp` (titles only, never media), `cryptography`
 
 ```
 pip install -r requirements.txt pytest
-python -m pytest -q            # 171 tests, all green before any push to main; tests never touch the network
+python -m pytest -q            # ~360 tests, all green before any push to main; tests never touch the network
 python -m app                  # run from source (does NOT self-update; use git pull)
 python packaging/build.py      # local packaged build; bundles fonts + brand_assets
 ```

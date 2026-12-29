@@ -14,7 +14,7 @@ from urllib.parse import quote_plus
 
 from PySide6.QtCore import QThreadPool, QTimer, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QStackedWidget, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QWidget
 
 from ..adapters.base import Candidate, SearchResult
 from ..config import APP_NAME, APP_VERSION, data_dir
@@ -34,7 +34,7 @@ from .batch_page import Batch, BatchPage, BatchSignals
 from ..core import batch as B
 from ..core import batch_runner as BR
 from ..core import updater as U
-from ..core.session import Session, SessionStore
+from ..core.session import SessionStore
 
 DISCOVER_WARM_S = 25.0        # how long the start-up screen waits for Discover's rows before opening anyway
 
@@ -164,10 +164,12 @@ class MainWindow(QMainWindow):
             self.setGeometry(*self.session.window)
         if self.session.maximized:
             self.showMaximized()
-        if svc.accounts.load() and svc.settings.setup_done:
+        if not svc.accounts.must_sign_in() and svc.settings.setup_done:
             self._enter_app()
         else:
             self.root.setCurrentWidget(self.onboarding)
+        if svc.accounts.hosted:
+            QTimer.singleShot(8_000, self._beta_start)
 
     # ---------------------------------------------------------------- build
     def _build(self):
@@ -445,8 +447,29 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(400, self._start_tour)
 
     def _sign_out(self):
-        self.onboarding.setCurrentWidget(self.onboarding.signin if self.svc.accounts.load() else self.onboarding.signup)
+        self.svc.accounts.sign_out()
+        self.onboarding.setCurrentWidget(self.onboarding.first_page())
         self.root.setCurrentWidget(self.onboarding)
+
+    def _beta_start(self):
+        """Hosted builds, once per start, in the background: check in with the server and send the last crash, if any.
+        An account an admin switched off is shown the sign-in page."""
+        import threading
+        if self.svc.accounts.must_sign_in():
+            return
+        box = {}
+        threading.Thread(target=lambda: box.update(said=self.svc.beta_start()), daemon=True).start()
+
+        def look(tries=0):
+            if "said" not in box:
+                if tries < 20:
+                    QTimer.singleShot(3_000, lambda: look(tries + 1))
+                return
+            if box["said"].get("disabled") and self.root.currentWidget() is not self.onboarding:
+                self.onboarding.setCurrentWidget(self.onboarding.signin)
+                self.onboarding.signin.error.setText("This account has been switched off. Contact us if you think that's a mistake.")
+                self.root.setCurrentWidget(self.onboarding)
+        QTimer.singleShot(3_000, look)
 
     def _open_job(self, job_id: str):
         self.selected = job_id
@@ -643,9 +666,6 @@ class MainWindow(QMainWindow):
     def _on_status(self, st):
         c = T.colours(self.svc.settings.theme)
         colour = c["pass_"] if st.logged_in else (c["warn"] if st.available else c["faint"])
-        chk = sum(1 for j in self._jobs if j["state"] in (J.STAGING, J.ANALYZING))
-        down = sum(1 for j in self._jobs if j["state"] == J.QUEUED)
-        slots = self.svc.analysis_slots
         detail = ""                                         # downloads and checks run quietly in the background
         self.topbar.set_status(st.message, colour, detail)
         was = self._connected

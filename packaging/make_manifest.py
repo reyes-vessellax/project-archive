@@ -40,7 +40,9 @@ def main() -> int:
         p = Path(path)
         h = hashlib.sha256(p.read_bytes()).hexdigest()
         assets[plat] = {"url": f"{a.base_url.rstrip('/')}/{p.name}", "sha256": h, "size": p.stat().st_size}
-    doc = sign_manifest({"version": a.version, "notes": a.notes, "assets": assets}, key)
+    from datetime import datetime, timezone
+    issued = datetime.now(timezone.utc).isoformat(timespec="seconds")      # signed: apps refuse stale lists
+    doc = sign_manifest({"version": a.version, "notes": a.notes, "assets": assets, "issued_at": issued}, key)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(doc, indent=1))
     print(f"wrote {a.out} for {', '.join(assets)}")
