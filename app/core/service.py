@@ -1141,28 +1141,43 @@ class ArchiveService:
         return n
 
     def backfill_club(self, should_stop=lambda: False, on_each=lambda job_id: None) -> int:
-        """Run the club-ready check on library tracks checked before it existed. Reads the file in the library
-        (never changes it) and adds the result to the stored analysis. Returns how many were done."""
+        """Bring library tracks checked by an older version up to date: the club-ready check where it's missing, and
+        the newer sound checks (rules.SOUND_V). Reads the file in the library (never changes it) and updates the
+        stored analysis. Returns how many were done."""
         from ..media.club import club_checks
-        from ..media.decode import decode_and_analyze
+        from ..media.club import refresh_loudness
+        from ..media.decode import decode_and_analyze, flac_checksum_ok, lossy_shelf_hz
         from ..media.probe import probe
+        from . import rules
         done = 0
         for job in self.db.jobs(states=(J.PROMOTED,), limit=100_000):
             if should_stop():
                 break
             a = self.db.analysis(job["id"])
             path = Path(job.get("final_path") or "")
-            if not a or a.get("club") is not None or not path.is_file():
+            if not a or not path.is_file():
+                continue
+            if a.get("club") is not None and a.get("sound_v", 1) >= rules.SOUND_V:
                 continue
             try:
                 facts = probe(path, self.settings.ffmpeg_path)
                 sr = facts.sample_rate_hz or 44100
                 d = decode_and_analyze(path, sr, facts.duration_s, self.settings.ffmpeg_path,
                                        timeout=max(120.0, (facts.duration_s or 600) * 1.5))
-                avg = d.avg_spectrum_db(); d.frames = None
-                a["club"] = club_checks(path, facts, avg, sr, self.settings.ffmpeg_path)
+                avg, shelf = d.avg_spectrum_db(), lossy_shelf_hz(d.frames, sr); d.frames = None
+                if a.get("club") is None:
+                    a["club"] = club_checks(path, facts, avg, sr, self.settings.ffmpeg_path)
+                else:
+                    refresh_loudness(a["club"])
+                intact = flac_checksum_ok(path, self.settings.ffmpeg_path) if facts.codec == "flac" and d.ok_exit else None
+                fresh = rules.source_checks(facts, a.get("cutoff_hz"), shelf, intact)
+                kept = [c for c in a.get("checks") or [] if c["id"] not in {f.id for f in fresh}]
+                a["checks"] = kept + [f.to_dict() for f in fresh]
+                a["overall_status"] = max((c["status"] for c in a["checks"]), key=rules.ORDER.get, default=rules.PASS)
             except Exception as e:                              # unreadable now: record why, don't retry forever
-                a["club"] = {"ready": False, "notes": 0, "checks": [], "error": str(e)[:200]}
+                if a.get("club") is None:
+                    a["club"] = {"ready": False, "notes": 0, "checks": [], "error": str(e)[:200]}
+            a["sound_v"] = rules.SOUND_V
             self.db.save_analysis(job["id"], a)
             done += 1
             on_each(job["id"])

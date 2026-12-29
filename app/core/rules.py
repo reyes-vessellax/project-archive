@@ -79,8 +79,41 @@ def prechecks(path, ext: str, facts: MediaFacts, magic: str | None, settings: Se
     return checks
 
 
+SOUND_V = 2             # raise when source_checks or the club checks learn something: library tracks are then re-checked
+
+
+def source_checks(facts: MediaFacts, cutoff_hz: float | None, shelf_hz: int | None,
+                  checksum_ok: bool | None) -> list[Check]:
+    """Signs that the file isn't what it claims: made from an MP3, or changed since it was encoded."""
+    checks: list[Check] = []
+    if cutoff_hz is not None and facts.sample_rate_hz:
+        kbps = round(facts.bitrate_bps / 1000) if facts.bitrate_bps else None
+        nyq = facts.sample_rate_hz / 2
+        khz = cutoff_hz / 1000
+        high_claim = facts.lossless or (facts.codec == "mp3" and (kbps or 0) >= 256)
+        if high_claim and cutoff_hz < min(19000, nyq * 0.86):
+            what = "a lossless file" if facts.lossless else f"a {kbps} kbps MP3"
+            checks.append(Check("spectrum", WARN, "Frequency cutoff",
+                                f"Energy stops near {khz:.1f} kHz, low for {what}. This is a common sign of a file "
+                                f"made from a lower-quality MP3, but mastering or the original recording can cause "
+                                f"it too. Check the spectrogram and use your ears."))
+        elif facts.lossless and shelf_hz:
+            checks.append(Check("spectrum", WARN, "Frequency cutoff",
+                                f"Stops dead at {shelf_hz / 1000:.1f} kHz, the way an MP3 does. This lossless file was "
+                                f"probably made from an MP3: it can still sound fine, but look for a better copy."))
+        else:
+            checks.append(Check("spectrum", PASS, "Frequency cutoff",
+                                f"Energy reaches about {khz:.1f} kHz. Nothing suspicious found (a heuristic, not proof)."))
+    if checksum_ok is not None:
+        checks.append(Check("checksum", PASS, "FLAC checksum", "The audio matches the checksum stored when it was encoded.")
+                      if checksum_ok else
+                      Check("checksum", WARN, "FLAC checksum", "The audio doesn't match the checksum stored when it was "
+                            "encoded: the file may be damaged. Listen for glitches, or get another copy."))
+    return checks
+
+
 def evaluate(ext: str, facts: MediaFacts, decode: dict | None, cutoff_hz: float | None,
-             settings: Settings) -> list[Check]:
+             settings: Settings, shelf_hz: int | None = None, checksum_ok: bool | None = None) -> list[Check]:
     checks: list[Check] = []
     ext = ext.lower().lstrip(".")
 
@@ -155,20 +188,8 @@ def evaluate(ext: str, facts: MediaFacts, decode: dict | None, cutoff_hz: float 
         if decode.get("peak", 1) < 1e-5 and got >= 0.5:
             checks.append(Check("silence", WARN, "Silence", "The whole file is silent."))
 
-    # 4. Spectral cutoff (heuristic, WARN only) -----------------------------------------
-    if cutoff_hz is not None and facts.sample_rate_hz:
-        nyq = facts.sample_rate_hz / 2
-        khz = cutoff_hz / 1000
-        high_claim = facts.lossless or (facts.codec == "mp3" and (kbps or 0) >= 256)
-        if high_claim and cutoff_hz < min(19000, nyq * 0.86):
-            what = "a lossless file" if facts.lossless else f"a {kbps} kbps MP3"
-            checks.append(Check("spectrum", WARN, "Frequency cutoff",
-                                f"Energy stops near {khz:.1f} kHz, low for {what}. This is a common sign of a file "
-                                f"made from a lower-quality MP3, but mastering or the original recording can cause "
-                                f"it too. Check the spectrogram and use your ears."))
-        else:
-            checks.append(Check("spectrum", PASS, "Frequency cutoff",
-                                f"Energy reaches about {khz:.1f} kHz. Nothing suspicious found (a heuristic, not proof)."))
+    # 4. Where the sound came from (heuristic, WARN only) -------------------------------
+    checks += source_checks(facts, cutoff_hz, shelf_hz, checksum_ok)
 
     # 5. Duration / channels ----------------------------------------------------------
     dur = (decode or {}).get("decoded_s") or facts.duration_s or 0

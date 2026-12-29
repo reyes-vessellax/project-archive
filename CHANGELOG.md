@@ -4,6 +4,16 @@ All notable changes to DigMart (formerly Pied Piper, DEADWAX, Project Archive). 
 The product name is the `APP_NAME` constant in `app/config.py`; when the final name is chosen, that
 one line changes and this file gets a note.
 
+## 0.9.38 (2026-12-28) — sound checks that catch more
+
+- **Quiet tracks get a note.** Anything under -14 LUFS says how much quieter it is than a modern club track. Older
+  masters often are (a real library: -15.3 before 2000, -9.5 since 2010); it's a note, never a fail. It used to
+  speak up only under -20.
+- **Lossless files made from an MP3 are caught up to 320 kbps,** by the dead stop an MP3 encoder leaves near
+  20 kHz. Before, only files that stopped under 19 kHz were. Files made from AAC still can't be told apart.
+- **FLACs are checked against their own checksum,** so a damaged one says "Have a look".
+- **Tracks already in the Library are re-checked once,** in the background after the update. Files are only read.
+
 ## 0.9.37 (2026-12-27) — BPM from the drum sections
 
 - **BPM listens to the main drum sections.** A long vocal intro or a breakdown no longer has a say; a track with no

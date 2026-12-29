@@ -109,3 +109,26 @@ def test_library_tracks_get_the_club_check_afterwards(service, fixtures):
     assert service.db.analysis(job["id"])["club"]["ready"]
     assert hashlib.sha256(Path(target).read_bytes()).hexdigest() == before   # the library file is only read
     assert service.backfill_club() == 0                                      # done once
+
+
+def test_quiet_masters_get_a_note_not_a_failure():
+    from app.media.club import _loudness, refresh_loudness
+    assert [_loudness({"lufs": x}).status for x in (-24.0, -15.3, -14.0, -9.5, -3.0)] == [WARN, WARN, PASS, PASS, WARN]
+    assert "6 dB quieter" in _loudness({"lufs": -15.3}).message
+    club = {"ready": True, "notes": 0, "lufs": -16.0, "checks": [{"id": "club_loud", "status": PASS, "title": "Loudness", "message": "old"}]}
+    refresh_loudness(club)
+    assert club["checks"][0]["status"] == WARN and club["notes"] == 1 and club["ready"]
+
+
+@needs_ffmpeg
+def test_library_tracks_get_the_newer_sound_checks_once(service, fixtures):
+    from pathlib import Path
+    job = service.stage(fixtures["source_wav"]); a = service.analyze(job["id"])
+    a.pop("sound_v"); a["club"]["checks"] = [dict(c, message="old") for c in a["club"]["checks"]]
+    service.db.save_analysis(job["id"], a)                                   # as if checked by 0.9.37
+    target = Path(service.promote(job["id"])); before = target.read_bytes()
+    assert service.backfill_club() == 1
+    b = service.db.analysis(job["id"])
+    ids = [c["id"] for c in b["checks"]]
+    assert b["sound_v"] == 2 and len(ids) == len(set(ids)) and b["overall_status"] == a["overall_status"]
+    assert target.read_bytes() == before and service.backfill_club() == 0
