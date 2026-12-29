@@ -7,7 +7,7 @@ from app.config import Settings
 from app.core.analyzer import analyze
 from app.media.probe import probe
 
-from .conftest import needs_ffmpeg
+from .conftest import ff, needs_ffmpeg
 
 pytestmark = needs_ffmpeg
 
@@ -98,3 +98,47 @@ def test_mono_and_short_warn(fixtures):
 def test_probe_reports_unknown_not_zero(fixtures):
     f = probe(fixtures["mp3_320"])
     assert f.bit_depth is None                     # MP3 has no bit depth: unknown, never 0
+
+
+def _drum_wav(path, seconds=40):
+    """Noise bursts with real top end, the way hats have (steady pink noise is too quiet up there)."""
+    import wave
+    import numpy as np
+    rng = np.random.default_rng(3); sr = 44100
+    y = rng.normal(0, 0.12, (seconds * sr, 2)) * (0.15 + (np.arange(seconds * sr) % (sr // 4) < sr // 12))[:, None]
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr)
+        w.writeframes((np.clip(y, -1, 1) * 32767).astype("<i2").tobytes())
+    return path
+
+
+@pytest.mark.parametrize("kbps", ["320k", "256k", "192k", "128k"])
+def test_lossless_made_from_an_mp3_is_flagged(tmp_path, kbps):
+    src = _drum_wav(tmp_path / "real.wav")
+    ff("-i", str(src), "-c:a", "libmp3lame", "-b:a", kbps, str(tmp_path / "x.mp3"))
+    ff("-i", str(tmp_path / "x.mp3"), "-c:a", "flac", "-sample_fmt", "s16", str(tmp_path / "fake.flac"))
+    r = run(tmp_path / "fake.flac")
+    assert status(r, "spectrum") == "WARN" and r["overall_status"] == "WARN"
+    assert status(r, "checksum") == "PASS"                    # it is a fake, not a damaged file
+
+
+def test_real_lossless_and_a_real_320_are_not_flagged(tmp_path):
+    src = _drum_wav(tmp_path / "real.wav")
+    ff("-i", str(src), "-c:a", "flac", str(tmp_path / "real.flac"))
+    ff("-i", str(src), "-c:a", "libmp3lame", "-b:a", "320k", str(tmp_path / "real.mp3"))
+    for name in ("real.wav", "real.flac", "real.mp3"):
+        assert status(run(tmp_path / name), "spectrum") == "PASS", name
+
+
+def test_flac_that_no_longer_matches_its_checksum(tmp_path):
+    from app.media.decode import flac_checksum_ok
+    src = _drum_wav(tmp_path / "real.wav", 35)
+    good = tmp_path / "good.flac"; ff("-i", str(src), "-c:a", "flac", str(good))
+    assert flac_checksum_ok(good) is True and flac_checksum_ok(src) is None
+    raw = bytearray(good.read_bytes()); raw[26] ^= 0xFF       # first byte of the stored checksum
+    bad = tmp_path / "bad.flac"; bad.write_bytes(raw)
+    assert status(run(bad), "checksum") == "WARN"
+    raw[26:42] = bytes(16); bad.write_bytes(raw)              # no checksum stored: nothing to say
+    assert flac_checksum_ok(bad) is None
+    tagged = tmp_path / "tagged.flac"; tagged.write_bytes(b"ID3\x04\x00\x00\x00\x00\x00\x0a" + bytes(10) + good.read_bytes())
+    assert flac_checksum_ok(tagged) is True

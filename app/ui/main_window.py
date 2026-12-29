@@ -157,7 +157,7 @@ class MainWindow(QMainWindow):
         self.session = self.sessions.load()
         self._update_zip = None; self._update_cmd = None
         self.update_timer = QTimer(self, interval=6 * 3600 * 1000, timeout=self._check_updates); self.update_timer.start()
-        QTimer.singleShot(20_000, self._backfill_club)            # library tracks checked before the club check
+        QTimer.singleShot(20_000, self._backfill_club)            # library tracks checked by an older version
         QTimer.singleShot(5_000, self._clear_dug)                # 0.8.6 dug whole tracks ahead: stop and clean up
         QTimer.singleShot(60_000, self._check_updates)
         if self.session.window and len(self.session.window) == 4:

@@ -27,6 +27,8 @@ from ..core.rules import FAIL, PASS, WARN, Check
 from .tools import find_tool, run
 
 LOADS = {"mp3", "wav", "aiff", "aif", "flac", "m4a"}
+QUIET_LUFS = -14.0           # below this a track needs a clear trim boost next to current releases
+CLUB_LUFS = -9.5             # typical release since 2010 (median of 36 in a real library; 15 from before 2000: -15.3)
 TRACK_S = 90                 # shorter than this is a sample, a loop or an edit: no loudness / low-end verdicts
 
 
@@ -184,9 +186,22 @@ def _loudness(st: dict) -> Check | None:
     if i < -20:
         return Check("club_loud", WARN, "Loudness", f"{i:.1f} LUFS: much quieter than most club records (about -14 to -6). "
                                                      "You'll need a lot more gain on this one.")
+    if i < QUIET_LUFS:
+        return Check("club_loud", WARN, "Loudness", f"{i:.1f} LUFS: about {CLUB_LUFS - i:.0f} dB quieter than a modern club track. Normal for "
+                                                     "an older master, not a fault: its waveform looks smaller, so turn up the trim.")
     if i > -4.5:
         return Check("club_loud", WARN, "Loudness", f"{i:.1f} LUFS: squashed very hard; it may sound flat and tiring loud.")
     return Check("club_loud", PASS, "Loudness", f"{i:.1f} LUFS: in the range of club records.")
+
+
+def refresh_loudness(club: dict) -> None:
+    """Re-word a stored result's loudness check from its stored LUFS (no need to read the file again)."""
+    checks = club.get("checks") or []
+    new = _loudness(club)
+    for i, c in enumerate(checks):
+        if c["id"] == "club_loud" and new is not None:
+            checks[i] = new.to_dict()
+    club["notes"] = sum(1 for c in checks if c["status"] == WARN)
 
 
 # 5 ------------------------------------------------------------------------------------------------

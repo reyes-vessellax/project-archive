@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..config import Settings
-from ..media.decode import decode_and_analyze, estimate_cutoff_hz
+from ..media.decode import decode_and_analyze, estimate_cutoff_hz, flac_checksum_ok, lossy_shelf_hz
 from ..media.probe import probe, sniff_magic
 from ..media.spectrogram import render
 from ..media import metadata as md
@@ -42,6 +42,7 @@ def analyze(path: Path, settings: Settings, progress: Progress = lambda s: None)
 
     decode = None
     cutoff = None
+    shelf = None
     spec_path = None
     if facts.readable:
         if facts.duration_s and facts.duration_s > settings.max_duration_minutes * 60:
@@ -65,6 +66,7 @@ def analyze(path: Path, settings: Settings, progress: Progress = lambda s: None)
         avg = d.avg_spectrum_db()
         if avg is not None:
             cutoff = estimate_cutoff_hz(avg, sr)
+            shelf = lossy_shelf_hz(d.frames, sr)
             try:
                 spec_path = str(render(d.frames, path.parent / "spectrum.png"))
             except Exception:                       # spectrum is optional; never fabricate one
@@ -72,7 +74,8 @@ def analyze(path: Path, settings: Settings, progress: Progress = lambda s: None)
         d.frames = None                             # tens of MB per track: release before the next slot starts
         del d
 
-    checks = pre + rules.evaluate(path.suffix, facts, decode, cutoff, settings)
+    intact = flac_checksum_ok(path, settings.ffmpeg_path) if facts.codec == "flac" and decode and decode["ok_exit"] else None
+    checks = pre + rules.evaluate(path.suffix, facts, decode, cutoff, settings, shelf, intact)
     out = _result(digest, facts, magic, decode, cutoff, spec_path, checks)
     if facts.readable and out["decode_ok"]:
         progress("Finding BPM and key")
@@ -135,4 +138,5 @@ def _result(digest, facts, magic, decode, cutoff, spec_path, checks) -> dict:
         "spectrogram_path": spec_path,
         "checks": [c.to_dict() for c in checks],
         "overall_status": rules.overall(checks),
+        "sound_v": rules.SOUND_V,
     }
