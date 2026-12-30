@@ -48,11 +48,11 @@ def test_track_opens_in_place_closes_switches_and_spin_is_instant(service, tmp_p
     d._spins.clear(); d._spin_tried.clear()
     for _ in range(40):
         if d._spin_loading:
-            app.processEvents(); d.auxpool.waitForDone(2000); app.processEvents(); continue
+            app.processEvents(); d.spinpool.waitForDone(2000); app.processEvents(); continue
         if len(d._spin_tried) >= 10:
             break
         d._prefetch_spins()
-    d.auxpool.waitForDone(3000); app.processEvents()
+    d.spinpool.waitForDone(3000); app.processEvents()
     assert calls and all(bg for _, bg in calls)                                           # background previews only
     shown = [f.best.user for f, _ in d._spins] + ([d.spin_bar.found.best.user] if d.spin_bar.found else [])
     assert shown and "u02" not in shown                                                   # a source that failed never shows
@@ -156,7 +156,7 @@ def test_dig_again_with_none_ready_shows_the_next_one_that_loads(service, tmp_pa
     assert "Finding" in d.spin_bar.title.text()
     end = _t.monotonic() + 5
     while _t.monotonic() < end and "Finding" in d.spin_bar.title.text():
-        app.processEvents(); d.auxpool.waitForDone(100)
+        app.processEvents(); d.spinpool.waitForDone(100)
     assert "Finding" not in d.spin_bar.title.text() and d.spin_bar.found.best.user != "u0"
-    d.auxpool.waitForDone(3000); app.processEvents()
+    d.spinpool.waitForDone(3000); app.processEvents()
     d.deleteLater(); app.sendPostedEvents(None, QEvent.DeferredDelete)

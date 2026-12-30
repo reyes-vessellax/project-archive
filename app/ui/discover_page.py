@@ -13,7 +13,7 @@ from __future__ import annotations
 import itertools
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPoint, QRect, QRunnable, QSize, Qt, QThreadPool, Signal
+from PySide6.QtCore import QObject, QPoint, QRect, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QFrame, QLabel, QHeaderView, QLayout, QLineEdit, QSizePolicy, QStackedWidget, QTreeWidget,
                                QTreeWidgetItem, QWidget)
@@ -901,8 +901,10 @@ class DiscoverPage(QWidget):
         self.engine = engine or Discover(svc.db)
         self.pool = QThreadPool(self); self.pool.setMaxThreadCount(1)     # one polite queue of lookups
         self.thumbs = QThreadPool(self); self.thumbs.setMaxThreadCount(2)
-        self.vpool = QThreadPool(self); self.vpool.setMaxThreadCount(2)     # network searches, two at a time (the budget paces them)
-        self.auxpool = QThreadPool(self); self.auxpool.setMaxThreadCount(2)  # covers from Deezer, loading spins
+        self.vpool = QThreadPool(self); self.vpool.setMaxThreadCount(3)     # network searches and artist checks (the budget paces them)
+        self.auxpool = QThreadPool(self); self.auxpool.setMaxThreadCount(2)  # covers from Deezer
+        self.spinpool = QThreadPool(self); self.spinpool.setMaxThreadCount(1)   # Dig the crate's clips: nothing else in this line
+        self.yearpool = QThreadPool(self); self.yearpool.setMaxThreadCount(2)   # release years: slow, and nobody waits for them
         self.bridge = _Bridge(); self.bridge.done.connect(self._done); self.bridge.thumb.connect(self._thumb)
         self._tokens = itertools.count(1)
         self._want: dict[int, callable] = {}
@@ -927,6 +929,21 @@ class DiscoverPage(QWidget):
         tok = next(self._tokens)
         self._want[tok] = then
         self.auxpool.start(_Job(fn, tok, self.bridge))
+        return tok
+
+    def shutdown(self):
+        """The app is closing: drop what's still queued and don't sit out a slow lookup."""
+        self._closing = True
+        quit_ = getattr(self.engine, "_quit", None)
+        if quit_ is not None:
+            quit_.set()
+        for p in (self.pool, self.thumbs, self.vpool, self.auxpool, self.spinpool, self.yearpool):
+            p.clear()
+
+    def _run_in(self, pool, fn, then) -> int:
+        tok = next(self._tokens)
+        self._want[tok] = then
+        pool.start(_Job(fn, tok, self.bridge))
         return tok
 
     def _run_bg(self, fn, then) -> int:
@@ -988,10 +1005,15 @@ class DiscoverPage(QWidget):
         self.spin_bar.play.connect(lambda c: self._spin_play())
         self.spin_bar.stop.connect(self._spin_play)
         self._spins: list = []; self._spin_loading = 0; self._spin_tried: set = set(); self._spin_waiting = False
+        self._spin_live = False                               # the shown track has no clip yet: ▶ fetches it
+        self._spin_patience = QTimer(self, interval=self.SPIN_PATIENCE_MS, timeout=self._spin_without_clip)
+        self._spin_patience.setSingleShot(True)
         from .player import Player
 
         def _player_changed():
             pl = Player.get()
+            if self._spin_live:                               # fetched on demand: the window drives that one
+                return
             if self.spin_bar._previewing and (not pl.playing() or pl.path != getattr(self, "_spin_wav", None)):
                 self.spin_bar.set_preview_state("")
         Player.get().changed.connect(_player_changed)
@@ -1184,8 +1206,8 @@ class DiscoverPage(QWidget):
             if kind == "ERA":
                 era = self._era_of[nm]
                 artists = draw(era, 4, day)        # 4 a day: no two-artist rows
-                jobs = [lambda a=a, era=era: R.order_by_era(engine, era, R.artist_crate(svc, a, lib.owns, stop) or [], stop)
-                        for a in artists]
+                # shown as soon as they're found; release years (minutes, on a slow day) follow in _load_years
+                jobs = [lambda a=a: R.artist_crate(svc, a, lib.owns, stop) or [] for a in artists]
             else:
                 jobs = [lambda: R.for_you_start(svc, day, owns=lib.owns, cancelled=stop, engine=engine)]   # 1st artist + plan
             for i, job in enumerate(jobs):
@@ -1223,6 +1245,7 @@ class DiscoverPage(QWidget):
             self._pending[nm] = self._pending.get(nm, 1) + len(more_jobs)
         self._pending[nm] = self._pending.get(nm, 1) - 1
         if not isinstance(res, Exception) and res:
+            res = self._alive(res)
             have = self._row_tracks.setdefault(nm, [])
             elsewhere = {R.same_song(t) for other, ts in self._row_tracks.items() if other != nm for t in ts}
             res = [t for t in res if R.same_song(t) not in elsewhere]   # each song once on the whole page
@@ -1231,7 +1254,7 @@ class DiscoverPage(QWidget):
             if kind == "ERA":
                 merged = R.order_by_era(self.engine, self._era_of[nm], merged, cached_only=True)
             self._row_tracks[nm] = merged
-            row.fill(merged)
+            self._refill(nm, merged)
             self._update_strap()
             self._covers_for(nm, merged)
             self._prefetch_spins()
@@ -1241,6 +1264,83 @@ class DiscoverPage(QWidget):
             self._loading.discard(nm)
         for job in more_jobs:
             self._run_bg(job, lambda r, nm=nm, ek=era_key: self._row_part(nm, r, ek))
+        if not self._loading:
+            self._load_years(era_key)
+
+    def _load_years(self, era_key):
+        """Once every row is up: look up release years, then put each era's own records first in its row. The
+        lookups are one a second at best, so nothing on the page waits for them."""
+        from ..core import rows as R
+        stop = lambda: self.era != era_key or getattr(self, "_closing", False)
+        for nm, era in self._era_of.items():
+            tracks = list(self._row_tracks.get(nm) or [])
+            if not tracks:
+                continue
+
+            def then(_res, nm=nm, era=era):
+                if stop() or nm not in self.rows:
+                    return
+                now = self._row_tracks.get(nm) or []
+                better = R.order_by_era(self.engine, era, now, cached_only=True)
+                row = self.rows[nm]
+                touched = row.area.horizontalScrollBar().value() > 0 or any(t is self._open_tile for t in row.tiles)
+                if touched or [t.key for t in better] == [t.key for t in now]:
+                    return                                    # never reshuffle a row someone is going through
+                self._row_tracks[nm] = better
+                self._refill(nm, better); self._covers_for(nm, better)
+            self._run_in(self.yearpool, lambda tracks=tracks: R.prefetch_years(self.engine, tracks[:R.VERIFY_MAX], stop), then)
+
+    def _refill(self, nm: str, tracks):
+        """Show these tracks in the row, keeping its place and the open card if its track is still there."""
+        row = self.rows[nm]
+        at = row.area.horizontalScrollBar().value()
+        was = self._open_tile if any(t is self._open_tile for t in row.tiles) else None
+        track = was.track if was is not None else None
+        row.fill(tracks)
+        if was is not None:
+            tile = next((t for t in row.tiles if t.track is track or t.track.key == track.key), None)
+            if tile is not None:
+                self._open_tile = tile; tile.set_open(True)
+            else:
+                self._open_tile = None; self._close_card()
+        if at:
+            row.area.horizontalScrollBar().setValue(at)
+
+    def _alive(self, tracks) -> list:
+        """Without the copies of people who wouldn't send a file since the app opened; a track nobody else has goes."""
+        dead = getattr(self.svc, "dead_sources", None) or set()
+        out = []
+        for t in tracks:
+            if any(c.user in dead for c in [t.best, *t.alts]):
+                t.alts = [c for c in t.alts if c.user not in dead]
+                if t.best.user in dead:
+                    if not t.alts:
+                        continue
+                    t.best = t.alts[0]
+            out.append(t)
+        return out
+
+    def drop_dead(self):
+        """A download was given up on: take what can't be had off the page, so it isn't offered again."""
+        for nm in list(self.rows):
+            now = self._row_tracks.get(nm) or []
+            left = self._alive(now)
+            if len(left) != len(now):
+                self._row_tracks[nm] = left
+                self._refill(nm, left); self._covers_for(nm, left)
+        dead = getattr(self.svc, "dead_sources", None) or set()
+        for f, wav in [x for x in self._spins if x[0].best.user in dead]:
+            Path(wav).unlink(missing_ok=True)
+        self._spins = [x for x in self._spins if x[0].best.user not in dead]
+        self._update_strap()
+
+    def other_copies(self, cand) -> list:
+        """Everyone else sharing the track on the open card (or the Dig bar) that `cand` belongs to."""
+        for card in (self.track_card, self.spin_bar):
+            f = card.found
+            if f and any(c.key == cand.key for c in [f.best, *f.alts]):
+                return [c for c in [f.best, *f.alts] if c.user != cand.user]
+        return []
 
     def _covers_for(self, name: str, tracks):
         """Covers from Discogs: match the crate's tracks to the label's records (cached after the first time)."""
@@ -1354,8 +1454,10 @@ class DiscoverPage(QWidget):
             self.stop_preview.emit()
         self.track_card.hide()
 
-    SPINS_READY = 5                 # five loaded ahead: digging fast never runs dry
-    SPIN_PARALLEL = 2               # two loading at once (a busy source can take ~20 s)
+    SPINS_READY = 8                 # loaded ahead, so digging fast rarely runs dry
+    SPIN_PARALLEL = 1               # one at a time: previews share one slot, so a second only burned through tracks
+    SPIN_PATIENCE_MS = 4000         # nothing loaded after this: show a track anyway, its clip comes when it's played
+    SPIN_FIRST_BYTE_S = 6.0         # a sharer who hasn't sent anything by now is skipped
 
     def _dig_again(self):
         self._dig_pressed = True
@@ -1369,7 +1471,12 @@ class DiscoverPage(QWidget):
         if not self._spins:
             self._spin_waiting = True                       # the next one to load is shown (and played) right away
             self.spin_bar.title.setText("Finding you a track…"); self.spin_bar.sub.setText("")
+            self._spin_patience.start()
             self._prefetch_spins(); return
+        self._spin_patience.stop()
+        if self._spin_live and self.spin_bar._previewing:
+            self.stop_preview.emit()
+        self._spin_live = False
         f, wav = self._spins.pop(0)
         old = getattr(self, "_spin_wav", None)
         if old:
@@ -1381,6 +1488,33 @@ class DiscoverPage(QWidget):
             self._dig_pressed = False
             self._spin_play()
         self._prefetch_spins()
+
+    def _spin_pool(self) -> list:
+        """(row name, track) for everything on the page nobody has let us down on."""
+        dead = getattr(self.svc, "dead_sources", None) or set()
+        return [(name, tl.track) for name, row in self.rows.items() for tl in row.tiles if tl.track.best.user not in dead]
+
+    def _spin_without_clip(self):
+        """No clip has loaded in time: show the next track without one rather than "Finding you a track…"."""
+        import random
+        if self._spins or not (self._spin_waiting or self.spin_bar.found is None):
+            return
+        shown = self.spin_bar.found.best.key if self.spin_bar.found else ""
+        pool = [(n, t) for n, t in self._spin_pool() if t.best.key != shown]
+        if not pool:
+            self._spin_patience.start(); return               # the rows are still coming in
+        fresh = [(n, t) for n, t in pool if t.best.key not in self._spin_tried] or pool
+        name, t = random.choice(fresh)
+        self._spin_tried.add(t.best.key)
+        self._spin_waiting = False
+        old, self._spin_wav = getattr(self, "_spin_wav", None), None
+        if old:
+            Path(old).unlink(missing_ok=True)
+        self._spin_live = True
+        self._show_found(self.spin_bar, self._found_for(name, t))
+        if getattr(self, "_dig_pressed", False):
+            self._dig_pressed = False
+            self._spin_play()
 
     SPIN_KEEP_HOURS = 3
 
@@ -1430,10 +1564,11 @@ class DiscoverPage(QWidget):
         if (self.spin_bar.found is None or self._spin_waiting) and self._spins:
             self._spin_waiting = False
             self.spin()                                     # someone's waiting and one is ready: show it now
+        if self.spin_bar.found is None and not self._spin_patience.isActive() and self._spin_pool():
+            self._spin_patience.start()
         if self._spin_loading >= self.SPIN_PARALLEL or len(self._spins) + self._spin_loading >= self.SPINS_READY:
             return
-        from PySide6.QtCore import QTimer
-        pool = [(name, tl.track) for name, row in self.rows.items() for tl in row.tiles]
+        pool = self._spin_pool()
         if not pool:
             QTimer.singleShot(3000, self._prefetch_spins)  # the rows are still filling: look again shortly
             return
@@ -1444,17 +1579,23 @@ class DiscoverPage(QWidget):
             fresh = [(n, t) for n, t in pool if t.best.key not in tried]
             if not fresh:
                 return
-        name, t = random.choice(fresh)
-        tried.add(t.best.key)
+        # of a few drawn at random, the fastest sharer: its clip is here in seconds
+        name, t = max(random.sample(fresh, min(4, len(fresh))), key=lambda x: x[1].best.upload_speed or 0)
+        key = t.best.key
+        tried.add(key)
         self._spin_loading += 1
         svc, spin_dir = self.svc, self._spin_dir()
         cands = list(t.alts) or [t.best]
 
         def work():
             import shutil as _sh
+            from ..core.service import PreviewTaken
             for c in cands[:2]:
                 try:
-                    wav, start = svc.snippet_preview(c, background=True, timeout_s=20)   # a slow source is skipped
+                    wav, start = svc.snippet_preview(c, background=True, timeout_s=20,   # a slow source is skipped
+                                                     first_byte_s=self.SPIN_FIRST_BYTE_S)
+                except PreviewTaken:
+                    return "taken"                             # you pressed play: this track gets its turn later
                 except Exception:
                     continue
                 dest = spin_dir / Path(wav).name
@@ -1464,6 +1605,8 @@ class DiscoverPage(QWidget):
 
         def then(res):
             self._spin_loading = max(0, self._spin_loading - 1)
+            if res == "taken":
+                self._spin_tried.discard(key); res = None
             ok = bool(res) and not isinstance(res, Exception)
             if ok:
                 c, wav, _start = res
@@ -1475,7 +1618,7 @@ class DiscoverPage(QWidget):
                     self._spin_waiting = False
                     self.spin()
             QTimer.singleShot(300 if ok else 1500, self._prefetch_spins)
-        self._run_aux(work, then)
+        self._run_in(self.spinpool, work, then)
 
     def _spin_dir(self) -> Path:
         d = Path(self.svc.db.path).parent / "spin"
@@ -1484,6 +1627,12 @@ class DiscoverPage(QWidget):
 
     def _spin_play(self):
         from .player import Player
+        if self._spin_live and self.spin_bar.found:           # no clip yet: fetch it now, like any track's preview
+            if self.spin_bar._previewing:
+                self.stop_preview.emit()
+            else:
+                self._card_play(self.spin_bar, self.spin_bar.found.best)
+            return
         if self.spin_bar._previewing:
             Player.get().stop(); self.spin_bar.set_preview_state(""); return
         wav, f = getattr(self, "_spin_wav", None), self.spin_bar.found
@@ -1511,7 +1660,7 @@ class DiscoverPage(QWidget):
                     card.set_year(f, y)
                 else:
                     card.update_meta(f)
-            self._run_aux(work, then)
+            self._run_in(self.yearpool, work, then)
         tok = next(self._tokens)
         card._img_token = tok
         url = f.details.get("cover") or f.release.thumb

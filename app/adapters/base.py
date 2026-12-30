@@ -18,6 +18,11 @@ from pathlib import Path
 
 class ConnectorError(RuntimeError):
     """The client could not be reached or refused the request. The message is shown to the user."""
+    status = 0                      # the HTTP status behind it, when there was one
+
+
+class SourceRefused(ConnectorError):
+    """The client is fine; the person sharing the file is offline, unreachable or won't send it."""
 
 
 @dataclass

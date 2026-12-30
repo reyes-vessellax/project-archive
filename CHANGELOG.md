@@ -4,6 +4,23 @@ All notable changes to DigMart (formerly Pied Piper, DEADWAX, Project Archive). 
 The product name is the `APP_NAME` constant in `app/config.py`; when the final name is chosen, that
 one line changes and this file gets a note.
 
+## 0.9.40 (2026-12-30) — Discover: no more waiting
+
+- **Rows show as soon as their tracks are found.** Era rows used to wait for every track's release year, one slow
+  lookup at a time (nearly two minutes on a bad night). The years now come after, and a row you're already going
+  through is never reshuffled.
+- **"Finding you a track…" doesn't get stuck.** Eight tracks load ahead, the fastest sharers first, and one who
+  hasn't sent anything in six seconds is skipped. If nothing has loaded after four seconds, a track shows anyway
+  and its clip is fetched when it plays. Two used to load at once, but only one could: the other used up tracks
+  without trying them.
+- **Downloads try other people's copies.** When the person sharing a Discover track won't send it, or keeps it in
+  line for a minute and a half, the next person sharing it is asked.
+- **Tracks nobody will send leave the Queue,** with one message, and Discover stops offering them. Retry download
+  asks the same person, then searches for another copy.
+- **Library: a closed track opens again on the next click.** After its Close button or a quick second click, it
+  ignored clicks until another track was opened.
+- **Big searches no longer come back empty** when the engine finishes before its results can be read.
+
 ## 0.9.39 (2026-12-29) — Discover: better picks
 
 - **More underground.** Era rows draw three lesser-known artists a day and at most one everybody knows, from much
