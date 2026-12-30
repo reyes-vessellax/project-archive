@@ -36,7 +36,7 @@ NOT_DANCE = re.compile(r"\b(metal|metalcore|deathcore|thrash|grunge|punk rock|po
                        r"psychedelic|blues) rock|rock (and|n|&) roll|rockabilly|emo|screamo|country|bluegrass|americana|"
                        r"folk|singer[- ]songwriter|acoustic|unplugged|blues|hymns?|worship|classical|orchestra|orchestral|"
                        r"symphon\w*|sonatas?|concertos?|opera|choir|piano solo|baroque|bach|mozart|beethoven|chopin|"
-                       r"audiobook|podcast|soundtrack|karaoke|nightcore|christmas|xmas|lullab\w*|meditation|"
+                       r"house covers|audiobook|podcast|soundtrack|karaoke|nightcore|christmas|xmas|lullab\w*|meditation|"
                        r"relaxation|hip[- ]?hop|reggaeton|k-?pop|j-?pop|anime|bollywood|polka|mariachi|schlager)\b", re.I)
 # Positive signs of dance music in a path: an artist Deezer doesn't know needs one of these to stay.
 DANCE_CUE = re.compile(r"\b(house|techno|disco|garage|acid|club|dance|electro\w*|edits?|remix\w*|rmx|dub|"
@@ -85,6 +85,52 @@ def clean_part(s: str) -> str:
     return s or (prev or "")
 
 
+# "<record> - 01 <title>": the record's name and a zero-padded track number in front of the title
+_RECORD_NO = re.compile(r"^.*\s-\s+0\d(?:[A-D]\d?)?\.?\s+(?:-\s+)?(?=\S)")
+# ...but only when what's left is a song name: "Track - 09 Version" or "... - 01 Edit" left as "version"/"edit"
+# would make every such title by one artist the same song
+_MIXY = set("mix edit dub remix rmx version rework vip instrumental extended original club radio bootleg flip "
+            "acapella remaster remastered inch vocal short long full single album live demo intro outro".split())
+
+
+def only_mix_words(title: str) -> bool:
+    ws = words(title.lower())
+    return not ws or all(w in _MIXY or w.isdigit() for w in ws)
+
+
+def drop_record_no(title: str) -> str:
+    rest = _RECORD_NO.sub("", title)
+    return title if rest == title or only_mix_words(rest) else rest
+
+
+_BITRATE = re.compile(r"\s*[-_(\[]?\s*\d{2,4}\s?kb[ /]?p?s\b(?:\s*mp3)?\s*[)\]]?\s*$", re.I)   # "... - 689 kbps"
+_DISC_TRACK = re.compile(r"0[1-9]\d\d|[1-9]\d[0-2]\d")       # "0113" = disc 1, track 13, where an artist should be
+_NAMED_MP3 = re.compile(r"\bmp3\b|\b(?:128|192|256|320)\s?kb", re.I)
+
+
+def clean_names(artist: str, title: str, folder: str = "") -> tuple[str, str]:
+    """The artist and title as a person would write them, or ("", "") when the file doesn't say who or what it is."""
+    artist, title = clean_part(artist), clean_part(title)
+    if _DISC_TRACK.fullmatch(artist):
+        rest = [p.strip() for p in title.split(" - ") if p.strip()]
+        if len(rest) == 2:                                    # "1801 - Ezel - You Got Worked"
+            artist, title = rest
+        else:                                                 # "0113 - Desire" in "Moodymann - Album - 2014 - Moodymann"
+            leaf = re.split(r"[\\/]", (folder or "").rstrip("\\/"))[-1]
+            head = [p.strip() for p in leaf.split(" - ")]
+            who = head[0] if len(head) > 1 and len(rest) == 1 else ""
+            if not re.search(r"[^\W\d]", who) or re.match(r"(va|v\.a\.?|various( artists)?)$", who, re.I):
+                return "", ""
+            artist = who
+    title = _BITRATE.sub("", title).strip() or title
+    title = re.sub(r",\W*(?:Â?©\s*)?(?:19|20)\d\d\b.*$", "", title) or title     # "…, 1987 danica 12'' dan-1610"
+    title = drop_record_no(title)
+    title = re.sub(r"^0\d\s+(?=\S)", "", title)                # "06 Get Em Girl"
+    if only_mix_words(title) and not title.strip().isdigit():  # "Original Version": of what?
+        return "", ""
+    return artist, title
+
+
 _NOISE = {"records", "recordings", "music", "label", "the", "inc", "ltd", "presents"}
 SEARCH_S = 12.0
 MAX_TRACKS = 30
@@ -115,7 +161,7 @@ def _good(c: Candidate, min_kbps: int) -> bool:
     if c.locked or c.note or not deck_loadable(c):
         return False
     if ext in LOSSLESS:
-        return True
+        return not _NAMED_MP3.search(c.display_name or "")     # "Scars-320kbps MP3.wav" says what it was made from
     return ext == "mp3" and (c.bitrate_kbps or 0) >= min_kbps
 
 
@@ -148,8 +194,9 @@ def on_topic(c: Candidate, query: str, kind: str = "") -> bool:
 
 
 def build(cands: list[Candidate], owns=lambda a, t: False, min_kbps: int = 320, query: str = "",
-          kind: str = "") -> list[CrateTrack]:
-    """Search results -> one entry per track, best copy first, ready-now only, on topic."""
+          kind: str = "", limit: int | None = MAX_TRACKS) -> list[CrateTrack]:
+    """Search results -> one entry per track, best copy first, ready-now only, on topic. limit=None: everything,
+    for callers that still have to filter (30 of a big search can hold two tracks by the artist asked for)."""
     groups: dict[str, CrateTrack] = {}
     for c in cands:
         if not (_good(c, min_kbps) and c.free_slot and not (c.queue_length or 0)):
@@ -159,7 +206,7 @@ def build(cands: list[Candidate], owns=lambda a, t: False, min_kbps: int = 320, 
         if query and not on_topic(c, query, kind):
             continue
         artist, title, mix = (c.artist, c.title, c.mix) if c.artist else parse_track(c.display_name or "")
-        artist, title = clean_part(artist), clean_part(title)        # no "01." stuck to the name: one song, once
+        artist, title = clean_names(artist, title, c.folder)         # no "01." stuck to the name: one song, once
         if not artist or not title or owns(artist, title):
             continue
         cat = _CATNO.search(c.folder or "")
@@ -177,11 +224,11 @@ def build(cands: list[Candidate], owns=lambda a, t: False, min_kbps: int = 320, 
         out.append(g)
     # lossless first, then the order the network returned them (closest matches tend to come first)
     out.sort(key=lambda t: _quality(t.best)[0])
-    return out[:MAX_TRACKS]
+    return out[:limit]
 
 
 def _key(query: str) -> str:
-    return "discover:crate5:" + " ".join(words(query))        # crate5: track numbers stripped (rows saved before had dupes)
+    return "discover:crate6:" + " ".join(words(query))        # crate6: whole search used, names cleaned
 
 
 def remembered(db, query: str) -> list[CrateTrack] | None:
@@ -251,6 +298,30 @@ def artist_genres(db, artist: str, lookup=None) -> list[str]:
         return []
     db.cache_put(key, {"genres": g})
     return g
+
+
+WELL_KNOWN = 10_000      # Deezer followers. Glenn Underground 1,400, Omar-S 3,400; Moodymann 23,000, Fisher 89,000
+
+
+def artist_fans(db, artist: str, lookup=None) -> int | None:
+    """How many people follow an artist on Deezer, remembered for GENRE_DAYS. 0 = not on Deezer; None = no answer."""
+    from ..media.metadata import deezer_fans
+    key = "discover:fans:" + " ".join(words(artist))
+    hit = db.cache_get(key)
+    if hit:
+        data, at = hit
+        try:
+            if datetime.fromisoformat(at) > datetime.now(timezone.utc) - timedelta(days=GENRE_DAYS):
+                return data.get("fans")
+        except ValueError:
+            pass
+    try:
+        n = (lookup or deezer_fans)(artist)
+    except Exception:
+        return None
+    if n is not None:
+        db.cache_put(key, {"fans": n})
+    return n
 
 
 def dance_only(db, tracks: list[CrateTrack], cancelled=lambda: False, lookup=None) -> list[CrateTrack]:

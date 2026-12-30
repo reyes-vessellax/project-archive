@@ -6,7 +6,7 @@ to file there. Every row here is checked against MusicBrainz / Deezer before a t
 - Style rows ("Deep house"): one network search for the style, then each artist must be known for that kind of
   music (MusicBrainz tags / description). An artist MusicBrainz lists as something else is dropped; one it doesn't
   know falls back to Deezer's genres (dance/electronic) plus the path test in crates.dance_only.
-- Era crates ("Chicago jack, 1984-1990"): the hand-picked artists in eras.ERAS, a couple a day, one search per
+- Era crates ("Chicago jack, 1984-1990"): the hand-picked artists in eras.ERAS, a few a day, one search per
   artist keeping only tracks BY that artist; records first released inside the era (MusicBrainz) come first.
 - For you: Deezer's related artists for the artists already in the library, only tracks by those artists.
 
@@ -22,11 +22,12 @@ from collections import Counter
 from ..adapters.base import parse_track
 from . import crates as C
 from ..media.metadata import similar
+from .eras import draw
 from .fuzzy import words
 from .searching import collect
 
 MB = "https://musicbrainz.org/ws/2"
-VERIFY_MAX = 20          # tracks checked per row (each new artist/track is one MusicBrainz call at 1 a second)
+VERIFY_MAX = 28          # tracks checked per row (each new artist/track is one MusicBrainz call at 1 a second)
 TAG_DAYS = 90
 YEAR_DAYS = 365
 
@@ -153,6 +154,17 @@ def _fits(text: str, style: str) -> bool:
     return bool(re.search(WEAK, text, re.I)) and not other
 
 
+_HOUSE_WORD = re.compile(r"house|garage|techno|acid|juke|footwork|ghetto|\bdj\b|club|electro|dance|producer", re.I)
+
+
+def only_disco(engine, artist: str) -> bool:
+    """Known for disco and nothing nearer to house (Ken Laszlo, First Choice): not for a house row. Soul alone is
+    no reason to leave someone out: MusicBrainz files Barbara Tucker under just that."""
+    texts = artist_profiles(engine, main_artist(artist))
+    return (bool(texts) and "" not in texts and any(re.search(r"disco|boogie", x, re.I) for x in texts)
+            and not any(_HOUSE_WORD.search(x) for x in texts))
+
+
 def artist_fits(engine, artist: str, style: str) -> bool | None:
     """True: an artist of that name is known for this kind of music. False: known, only for something else.
     None: MusicBrainz doesn't say (Deezer decides)."""
@@ -261,7 +273,7 @@ def era_span(years: str) -> tuple[int, int]:
 
 # ------------------------------------------------------------------------------------------ rows
 def style_row(svc, engine, style: str, owns=lambda a, t: False, cancelled=lambda: False, log=None,
-              use_cache: bool = True, deezer=None):
+              use_cache: bool = True, deezer=None, fans=None):
     """A style crate whose artists are checked: MusicBrainz first, Deezer for artists it doesn't know."""
     key = f"style {style}"
     if use_cache:
@@ -276,8 +288,9 @@ def style_row(svc, engine, style: str, owns=lambda a, t: False, cancelled=lambda
         return None
     _forget(svc, res)
     min_kbps = getattr(getattr(svc, "settings", None), "mp3_min_kbps", 320) or 320
-    tracks = C.build(res.candidates, owns, min_kbps, style, "style")
-    out = tidy(check_style(svc.db, engine, tracks, style, cancelled, deezer), per_artist=3)
+    tracks = C.build(res.candidates, owns, min_kbps, style, "style", limit=None)
+    out = tidy(check_style(svc.db, engine, tracks, style, cancelled, deezer), per_artist=2)
+    out = underground(svc.db, out, fans)
     if out:                     # tracks found = a real answer (the engine calls our own early stop "cancelled")
         C.remember(svc.db, key, out)
     return out
@@ -288,12 +301,15 @@ def check_style(db, engine, tracks, style: str, cancelled=lambda: False, deezer=
     Deezer doesn't know either). MusicBrainz no: in only if Deezer positively files them under dance, because
     MusicBrainz sometimes lists only namesakes (the tech house FISHER isn't in its top ten "Fisher"s)."""
     from datetime import date
-    tracks = daily_order(tracks, date.today().toordinal(), style)   # a different first screenful every day
+    # a different first screenful every day, from everything found, not two compilations' worth
+    tracks = spread(tidy(daily_order(tracks, date.today().toordinal(), style)))
     confirmed, unknown, disputed = [], [], []
     prefetch_profiles(engine, [t.artist for t in tracks[:VERIFY_MAX]], cancelled)
     for t in tracks[:VERIFY_MAX]:
         if cancelled():
             break
+        if style.lower() not in FAMILY and only_disco(engine, t.artist):
+            continue
         fit = artist_fits(engine, t.artist, style)
         if fit is True:
             confirmed.append(t)
@@ -313,6 +329,22 @@ def check_style(db, engine, tracks, style: str, cancelled=lambda: False, deezer=
             return any(x and re.search(spec, x, re.I) for x in artist_profiles(engine, main_artist(t.artist)))
         confirmed.sort(key=lambda t: not specific(t))
     return confirmed + C.dance_only(db, unknown, cancelled, deezer)
+
+
+def underground(db, tracks, fans=None, keep: int = 2):
+    """Lesser-known artists first; of the well-known ones (Deezer followers), only the first few stay, at the end.
+    An artist Deezer doesn't list, or didn't answer about, counts as lesser known."""
+    big = well_known(db, [t.artist for t in tracks], fans)
+    deep = [t for t in tracks if main_artist(t.artist) not in big]
+    return deep + [t for t in tracks if main_artist(t.artist) in big][:keep]
+
+
+def well_known(db, artists, fans=None) -> set[str]:
+    from concurrent.futures import ThreadPoolExecutor
+    names = list(dict.fromkeys(main_artist(a) for a in artists if main_artist(a)))
+    with ThreadPoolExecutor(4) as ex:
+        counts = list(ex.map(lambda a: C.artist_fans(db, a, fans), names))
+    return {a for a, n in zip(names, counts) if (n or 0) >= C.WELL_KNOWN}
 
 
 def _deezer_says_other(db, artist: str, lookup=None) -> bool:
@@ -346,7 +378,9 @@ def artist_crate(svc, artist: str, owns=lambda a, t: False, cancelled=lambda: Fa
         return None
     _forget(svc, res)
     min_kbps = getattr(getattr(svc, "settings", None), "mp3_min_kbps", 320) or 320
-    out = tidy(by_artist(C.build(res.candidates, owns, min_kbps), artist))
+    from datetime import date
+    mine = by_artist(C.build(res.candidates, owns, min_kbps, limit=None), artist)      # ALL of theirs, then today's
+    out = spread(tidy(daily_order(mine, date.today().toordinal(), artist)))[:C.MAX_TRACKS]
     if out:                     # tracks found = a real answer (the engine calls our own early stop "cancelled")
         C.remember(svc.db, key, out)
     return out
@@ -355,7 +389,7 @@ def artist_crate(svc, artist: str, owns=lambda a, t: False, cancelled=lambda: Fa
 def by_artist(tracks, artist: str):
     """Only tracks whose main artist IS this artist (a search for "Blaze" also finds "Blaze Ya Dead Homie")."""
     want = _norm(artist)
-    return [t for t in tracks if want and (_norm(main_artist(t.artist)) == want or
+    return [t for t in tracks if want and (_norm(main_artist(t.artist)) == want or _norm(t.artist) == want or
                                            similar(main_artist(t.artist), artist) >= 0.93)]
 
 
@@ -372,13 +406,32 @@ def todays(items: list, n: int, day: int, salt: str = "") -> list:
     return pool[:n]
 
 
+_NAMED_YEAR = re.compile(r"(?<!\d)(19[6-9]\d|20[0-4]\d)(?!\d)|['\u2019]([6-9]\d)(?!\d)")
+_REWORK = re.compile(r"\b(remix|rmx|edit|re-?edit|rework|bootleg|flip|refix)\b", re.I)
+
+
+def era_rank(engine, t, lo: int, hi: int) -> int:
+    """0: first released in the era. 1: no date known, or someone's remix or edit of an era record. 2: known, or
+    named, as from another time ("On & On (2004 Vocal Remix)" isn't 1984). It only orders; nothing is dropped."""
+    fits = lambda y: lo - 1 <= y <= hi + 1
+    named = [int(a) if a else 1900 + int(b) for a, b in _NAMED_YEAR.findall(f"{t.title} {t.mix}")]
+    if named and not any(fits(y) for y in named):
+        return 2
+    y = _remembered(engine, _year_key(t.artist, t.title), YEAR_DAYS)
+    if y is None:
+        return 1
+    if not fits(y):
+        return 2
+    return 1 if _REWORK.search(f"{t.title} {t.mix}") else 0
+
+
 def era_row(svc, engine, era: dict, day: int, owns=lambda a, t: False, cancelled=lambda: False, log=None,
             per_day: int = 2, check_year: bool = True):
     """An era crate: today's artists from the era's list, their tracks only, first released inside the era."""
-    if getattr(svc, "adapter", None) is None and not any(C.remembered(svc.db, f"by {a}") for a in era["artists"]):
+    if getattr(svc, "adapter", None) is None and not any(C.remembered(svc.db, f"by {a}") for a in era["artists"] + list(era.get("known") or [])):
         return None
     lo, hi = era_span(era.get("years", ""))
-    picked = todays(era["artists"], per_day, day, era["key"])
+    picked = draw(era, per_day, day)
     lists = []
     for a in picked:
         if cancelled():
@@ -391,10 +444,7 @@ def era_row(svc, engine, era: dict, day: int, owns=lambda a, t: False, cancelled
     # ("Can You Feel It" shows 2014, because the 1986 original is credited to Mr. Fingers). The artists are
     # already the era's own.
     prefetch_years(engine, tracks[:VERIFY_MAX], cancelled)
-    def in_era(t):
-        y = _remembered(engine, _year_key(t.artist, t.title), YEAR_DAYS)
-        return 0 if y is not None and lo - 1 <= y <= hi + 1 else 1
-    return sorted(tracks, key=in_era)
+    return sorted(tracks, key=lambda t: era_rank(engine, t, lo, hi))
 
 
 def order_by_era(engine, era: dict, tracks, cancelled=lambda: False, cached_only: bool = False):
@@ -403,16 +453,17 @@ def order_by_era(engine, era: dict, tracks, cancelled=lambda: False, cached_only
     if not cached_only:
         prefetch_years(engine, tracks[:VERIFY_MAX], cancelled)
 
-    def in_era(t):
-        y = _remembered(engine, _year_key(t.artist, t.title), YEAR_DAYS)
-        return 0 if y is not None and lo - 1 <= y <= hi + 1 else 1
-    return sorted(tracks, key=in_era)
+    return sorted(tracks, key=lambda t: era_rank(engine, t, lo, hi))
 
 
 def daily_order(tracks, day: int, salt: str):
     """A different order each day (so the first screenful changes), lossless still ahead of MP3."""
     tracks = list(tracks)
-    random.Random(f"{day}:{salt}:order").shuffle(tracks)
+    rnd = random.Random(f"{day}:{salt}:order")
+    # drawn at random; a second copy counts for a little (a stray is often misnamed), but more never do: favouring
+    # what everyone shares would favour the hits
+    draw = [rnd.random() ** (1 / min(2, max(1, len(t.alts)))) for t in tracks]
+    tracks = [tracks[i] for i in sorted(range(len(tracks)), key=lambda i: -draw[i])]
     return sorted(tracks, key=lambda t: 0 if (t.best.extension or "").lower() in C.LOSSLESS else 1)
 
 
@@ -420,28 +471,13 @@ def daily_order(tracks, day: int, salt: str):
 _LEAD_NO = re.compile(r"^\s*(?:[\[(]\s*[a-dA-D]?\d{1,3}\s*[\])]|0\d(?=\s))\s*")
 
 
-# "<record> - 01 <title>": the record's name and a zero-padded track number in front of the title
-_RECORD_NO = re.compile(r"^.*\s-\s+0\d\.?\s+(?=\S)")
-# ...but only when what's left is a song name: "Track - 09 Version" or "... - 01 Edit" left as "version"/"edit"
-# would make every such title by one artist the same song
-_MIXY = set("mix edit dub remix rmx version rework vip instrumental extended original club radio bootleg flip "
-            "acapella remaster remastered inch vocal short long full single album live demo intro outro".split())
-
-
-def _drop_record_no(title: str) -> str:
-    rest = _RECORD_NO.sub("", title)
-    if rest == title:
-        return title
-    ws = words(rest.lower())
-    if not ws or all(w in _MIXY or w.isdigit() for w in ws):
-        return title
-    return rest
-
-
 def _song_part(s: str) -> str:
     """Spelling-proof: "Can't", "Cant" and "Can-t" match, so do "'Silk'", "''Silk''" and "Silk"."""
-    s = re.sub(r"['\u2018\u2019`\"]", "", s.lower())
-    return "".join(w for w in words(s) if w != "the")
+    s = re.sub(r"['\u2018\u2019`\"]", "", s.lower()).replace("&", " and ")
+    return "".join(_SPELT.get(w, w) for w in words(s) if w != "the")
+
+
+_SPELT = {"u": "you", "n": "and", "ur": "your"}         # "U Used To Hold Me" is "You Used To Hold Me"
 
 
 def same_song(t) -> str:
@@ -452,21 +488,48 @@ def same_song(t) -> str:
     artist = _song_part(main_artist(artist)) or _song_part(artist)
     title = re.sub(r"[\(\[][^\(\)\[\]]*[\)\]]", " ", C.clean_part(t.title))   # innermost brackets first
     title = re.sub(r"[\(\[][^\(\)\[\]]*[\)\]]", " ", title)
-    title = _drop_record_no(title)                        # "Workshop 32 - 01 A1" is the song "A1"
+    title = C.drop_record_no(title)                       # "Workshop 32 - 01 A1" is the song "A1"
     return f"{artist}|{_song_part(title) or _song_part(t.title)}"
+
+
+def _long_title(t) -> str:
+    """The title with its brackets and mix left in: "Let The Music" + "Use You Original 12 Mix"."""
+    return _song_part(C.drop_record_no(C.clean_part(t.title)) + " " + (t.mix or ""))
 
 
 def tidy(tracks, per_artist: int = 0):
     """Each song once (the first, best copy kept) and, if per_artist, at most that many by one artist."""
-    out, seen, count = [], set(), {}
+    out, seen, count, by = [], set(), {}, {}
     for t in tracks:
         k = same_song(t)
-        a = k.split("|", 1)[0]                           # "Farley 'Jackmaster' Funk" counts as Farley Jackmaster Funk
+        a, title = k.split("|", 1)                       # "Farley 'Jackmaster' Funk" counts as Farley Jackmaster Funk
         if k in seen or (per_artist and count.get(a, 0) >= per_artist):
             continue
+        # The same song named two ways: "Let The Music (Use You)" / "Let the music use you", "14 Let the Music"
+        bare, full = re.sub(r"^\d{1,2}(?=[a-z]{6})", "", title), _long_title(t)
+        full = re.sub(r"^\d{1,2}(?=[a-z]{6})", "", full)
+        if any(bare == b or (len(b) >= 12 and full != bare and full.startswith(b)) or
+               (len(bare) >= 12 and f != b and f.startswith(bare)) for b, f in by.get(a, ())):
+            continue
         seen.add(k); count[a] = count.get(a, 0) + 1
+        by.setdefault(a, []).append((bare, full))
         out.append(t)
     return out
+
+
+def spread(tracks):
+    """Nobody's folder and no one artist fills the front of a row: every folder's and artist's first track, then
+    their seconds, and so on. Nothing is dropped; lossless stays ahead of MP3."""
+    folders, artists, ranked = Counter(), Counter(), []
+    for t in tracks:
+        f = re.split(r"[\\/]", (t.folder or "").rstrip("\\/"))[-1].lower()
+        a = _song_part(main_artist(t.artist))
+        ranked.append(max(folders[f] if f else 0, artists[a]))
+        if f:
+            folders[f] += 1
+        artists[a] += 1
+    lossy = [(t.best.extension or "").lower() not in C.LOSSLESS for t in tracks]
+    return [tracks[i] for i in sorted(range(len(tracks)), key=lambda i: (lossy[i], ranked[i]))]
 
 
 def interleave(lists):
@@ -570,6 +633,8 @@ def lb_similar(db, mbid: str, fetch=None) -> list[str]:
 def for_you_ok(engine, db, artist: str, deezer=None) -> bool:
     """A For you artist must be known for house/dance music: MusicBrainz says so (and Deezer doesn't file the
     name under something else), or MusicBrainz doesn't know them and Deezer files them under dance."""
+    if only_disco(engine, artist):
+        return False
     fit = artist_fits(engine, artist, "house")
     g = set(C.artist_genres(db, main_artist(artist), deezer))
     if fit is True:
@@ -579,7 +644,7 @@ def for_you_ok(engine, db, artist: str, deezer=None) -> bool:
     return False
 
 
-def for_you_artists(db, day: int, n: int = 3, fetch=None, engine=None, deezer=None,
+def for_you_artists(db, day: int, n: int = 3, fetch=None, engine=None, deezer=None, fans=None,
                     cancelled=lambda: False) -> tuple[list[str], list[str]]:
     """(today's artists to dig, the library artists they came from).
 
@@ -608,6 +673,8 @@ def for_you_artists(db, day: int, n: int = 3, fetch=None, engine=None, deezer=No
         prefetch_profiles(engine, ranked, cancelled)
         prefetch_genres(db, ranked, deezer)
         good = [a for a in ranked if for_you_ok(engine, db, a, deezer)]
+        big = well_known(db, good, fans)
+        good = [a for a in good if main_artist(a) not in big] or good      # the ones you don't already know
         if good:
             pick = todays(good[:12], n, day, "foryou")
             because = list(dict.fromkeys(s for a in pick for s in why.get(a, [])))

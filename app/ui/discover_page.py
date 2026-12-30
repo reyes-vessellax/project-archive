@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QFrame, QLabel, QHeaderView, QLayout, QLineEdit, 
                                QTreeWidgetItem, QWidget)
 
 from ..core.discover import Discover, Entity, Page, Release
-from ..core.eras import ERAS, era as find_era
+from ..core.eras import ERAS, draw, era as find_era
 from . import theme as T
 from .widgets import KeepColourDelegate, button, hbox, label, page, scroll, smooth, vbox
 
@@ -1183,7 +1183,7 @@ class DiscoverPage(QWidget):
                 continue
             if kind == "ERA":
                 era = self._era_of[nm]
-                artists = R.todays(era["artists"], 4, day, era["key"])        # 4 a day: no two-artist rows
+                artists = draw(era, 4, day)        # 4 a day: no two-artist rows
                 jobs = [lambda a=a, era=era: R.order_by_era(engine, era, R.artist_crate(svc, a, lib.owns, stop) or [], stop)
                         for a in artists]
             else:
@@ -1594,7 +1594,7 @@ class DiscoverPage(QWidget):
             t = Tile(name, f"{n} in your library" if n else "Open the catalogue")
             t.clicked.connect(lambda nm=name: self.open_entity("label", nm))
             self.era_labels.addWidget(t)
-        for name in e["artists"]:
+        for name in e["artists"] + list(e.get("known") or []):
             self.era_artists.addWidget(chip(name, lambda _=False, nm=name: self.open_entity("artist", nm)))
         self.stack.setCurrentWidget(self.era_view)
         self.era_view.verticalScrollBar().setValue(0)
