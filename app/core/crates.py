@@ -300,6 +300,30 @@ def artist_genres(db, artist: str, lookup=None) -> list[str]:
     return g
 
 
+WELL_KNOWN = 10_000      # Deezer followers. Glenn Underground 1,400, Omar-S 3,400; Moodymann 23,000, Fisher 89,000
+
+
+def artist_fans(db, artist: str, lookup=None) -> int | None:
+    """How many people follow an artist on Deezer, remembered for GENRE_DAYS. 0 = not on Deezer; None = no answer."""
+    from ..media.metadata import deezer_fans
+    key = "discover:fans:" + " ".join(words(artist))
+    hit = db.cache_get(key)
+    if hit:
+        data, at = hit
+        try:
+            if datetime.fromisoformat(at) > datetime.now(timezone.utc) - timedelta(days=GENRE_DAYS):
+                return data.get("fans")
+        except ValueError:
+            pass
+    try:
+        n = (lookup or deezer_fans)(artist)
+    except Exception:
+        return None
+    if n is not None:
+        db.cache_put(key, {"fans": n})
+    return n
+
+
 def dance_only(db, tracks: list[CrateTrack], cancelled=lambda: False, lookup=None) -> list[CrateTrack]:
     """Drop tracks by artists whose releases are known to be something other than dance/electronic music.
     Artists Deezer doesn't know stay (they already passed the path checks)."""

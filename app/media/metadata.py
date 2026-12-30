@@ -137,6 +137,15 @@ def deezer_artist_genres(artist: str, fetch: Fetch = None) -> list[str]:
     return [g for g, _ in sorted(counts.items(), key=lambda x: -x[1]) if g]
 
 
+def deezer_fans(artist: str, fetch: Fetch = None) -> int | None:
+    """An artist's followers on Deezer: 0 when it doesn't list them, None when it didn't answer."""
+    hits = _json(fetch or http_get, f"https://api.deezer.com/search/artist?q={urllib.parse.quote(norm(artist))}&limit=5").get("data")
+    if hits is None:
+        return None
+    a = next((h for h in hits if norm(h.get("name", "")) == norm(artist)), None)
+    return int(a.get("nb_fan") or 0) if a else 0
+
+
 def deezer_cover(artist: str, title: str, fetch: Fetch = None) -> str:
     """Just a cover image URL for a track (one Deezer search, no album call); "" when nothing matches."""
     fetch = fetch or http_get

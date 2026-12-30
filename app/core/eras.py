@@ -3,6 +3,10 @@
 A STARTER SET, written to be edited by people who know the scene (Reyes, Chris). Each crate names the labels
 and artists to dig through; Discover looks each one up on MusicBrainz / Discogs when it's opened, so a name
 here only has to be spelled the way Discogs spells it. Order within a list = order shown.
+
+"artists" are the diggers' names; "known" are the ones everybody has. Discover leans underground: a day's draw
+is three from "artists" and at most one from "known". A name shared with another act (Gemini, Zip, Lawrence)
+is best left out: a search can't tell them apart.
 """
 from __future__ import annotations
 
@@ -13,8 +17,11 @@ ERAS = [
         "years": "1984–1990",
         "blurb": "Drum machines, a warehouse and a Roland TB-303. Where house got its name.",
         "labels": ["Trax Records", "DJ International Records", "Dance Mania", "Bright Star Records"],
-        "artists": ["Frankie Knuckles", "Marshall Jefferson", "Larry Heard", "Farley \"Jackmaster\" Funk",
-                    "Steve \"Silk\" Hurley", "Ron Hardy", "Jesse Saunders", "Fast Eddie", "Lil Louis", "Adonis"],
+        "artists": ["Virgo Four", "Gherkin Jerks", "K-Alexi Shelby", "Steve Poindexter", "Lidell Townsell",
+                    "Jungle Wonz", "Liz Torres", "Chip E.", "Jamie Principle", "Ron Hardy", "Jesse Saunders",
+                    "Fast Eddie", "Adonis"],
+        "known": ["Frankie Knuckles", "Marshall Jefferson", "Larry Heard", "Farley \"Jackmaster\" Funk",
+                  "Steve \"Silk\" Hurley", "Lil Louis"],
     },
     {
         "key": "acid",
@@ -22,7 +29,9 @@ ERAS = [
         "years": "1987–1992",
         "blurb": "The 303 squelch, from Phuture's Acid Tracks to the Dutch and UK records that followed.",
         "labels": ["Trax Records", "Djax-Up-Beats", "Warehouse Records"],
-        "artists": ["Phuture", "DJ Pierre", "Armando", "Sleezy D", "Bam Bam", "Mike Dunn", "Tyree"],
+        "artists": ["Armando", "Sleezy D", "Mike Dunn", "Tyree", "Steve Poindexter", "Robert Armani", "Mike Dearborn",
+                    "DJ Skull", "Laurent X", "Bobby Konders", "Miss Djax"],
+        "known": ["Phuture", "DJ Pierre", "Bam Bam"],
     },
     {
         "key": "detroit",
@@ -30,8 +39,10 @@ ERAS = [
         "years": "1988–2005",
         "blurb": "Soul and machines: from the Belleville three to Moodymann's and Theo Parrish's slow burners.",
         "labels": ["KMS", "Transmat", "Planet E", "KDJ", "Sound Signature", "Mahogani Music", "Metroplex"],
-        "artists": ["Kevin Saunderson", "Derrick May", "Carl Craig", "Moodymann", "Theo Parrish", "Rick Wade",
-                    "Terrence Parker", "Alton Miller", "Chez Damier"],
+        "artists": ["Mike Huckaby", "Rick Wilhite", "Marcellus Pittman", "Patrice Scott", "Norm Talley",
+                    "Delano Smith", "Keith Worthy", "Scott Grooves", "Reggie Dokes", "Big Strick", "Kyle Hall",
+                    "Rick Wade", "Alton Miller", "Terrence Parker"],
+        "known": ["Kevin Saunderson", "Derrick May", "Carl Craig", "Moodymann", "Theo Parrish", "Chez Damier"],
     },
     {
         "key": "nyc",
@@ -40,8 +51,11 @@ ERAS = [
         "blurb": "Paradise Garage soul: gospel vocals, organ stabs, and the producers who built them.",
         "labels": ["Nu Groove Records", "Strictly Rhythm", "Nervous Records", "King Street Sounds", "Movin' Records",
                    "Henry Street Music", "Emotive Records"],
-        "artists": ["Kerri Chandler", "Masters At Work", "Todd Terry", "Kenny Dope", "Louie Vega", "Larry Levan",
-                    "Tony Humphries", "Blaze", "Joe Claussell", "Mood II Swing"],
+        "artists": ["Jovonn", "Victor Simonelli", "Wayne Gardiner", "Pal Joey", "Romanthony", "DJ Duke",
+                    "Dreamer G", "Bobby Konders", "Mood II Swing", "Joe Claussell",
+                    "Tony Humphries"],
+        "known": ["Kerri Chandler", "Masters At Work", "Todd Terry", "Kenny Dope", "Louie Vega", "Larry Levan",
+                  "Blaze"],
     },
     {
         "key": "ghetto",
@@ -49,8 +63,9 @@ ERAS = [
         "years": "1992–2000",
         "blurb": "Dance Mania at full speed: raw, rude and made for the footwork circle.",
         "labels": ["Dance Mania", "Relief Records", "Cajual Records"],
-        "artists": ["DJ Funk", "DJ Deeon", "Paul Johnson", "Jammin Gerald", "Parris Mitchell", "DJ Milton",
-                    "Cajmere", "Green Velvet"],
+        "artists": ["DJ Deeon", "Jammin Gerald", "Parris Mitchell", "DJ Milton", "Traxman", "DJ Slugo", "Wax Master",
+                    "Houz' Mon", "Robert Armani"],
+        "known": ["DJ Funk", "Paul Johnson", "Cajmere", "Green Velvet"],
     },
     {
         "key": "deep90s",
@@ -58,8 +73,9 @@ ERAS = [
         "years": "1992–2000",
         "blurb": "Chicago's second wave of deep: jazz chords, long fades, records built for the last hour.",
         "labels": ["Prescription", "Guidance Recordings", "Large Records", "Cajual Records", "Clairaudience"],
-        "artists": ["Ron Trent", "Chez Damier", "Larry Heard", "Glenn Underground", "Anthony Nicholson",
-                    "Jerome Sydenham", "Boo Williams"],
+        "artists": ["Glenn Underground", "Anthony Nicholson", "Boo Williams", "Jerome Sydenham", "Kevin Yost",
+                    "Iz & Diz", "Roy Davis Jr.", "Chez Damier"],
+        "known": ["Ron Trent", "Larry Heard"],
     },
     {
         "key": "french",
@@ -67,8 +83,8 @@ ERAS = [
         "years": "1996–2002",
         "blurb": "Disco loops through a filter sweep: the Paris sound that took house to the charts.",
         "labels": ["Roulé", "Crydamoure", "Versatile Records", "Yellow Productions"],
-        "artists": ["Daft Punk", "Thomas Bangalter", "Alan Braxe", "DJ Falcon", "Cassius", "Motorbass",
-                    "Étienne de Crécy", "I:Cube"],
+        "artists": ["Pépé Bradock", "Château Flight", "Trankilou", "I:Cube", "Motorbass", "Le Knight Club"],
+        "known": ["Daft Punk", "Thomas Bangalter", "Alan Braxe", "DJ Falcon", "Cassius", "Étienne de Crécy"],
     },
     {
         "key": "disco",
@@ -76,8 +92,9 @@ ERAS = [
         "years": "1976–1985",
         "blurb": "Before house: the 12\" mixes the Warehouse and the Garage were built on.",
         "labels": ["West End Records", "Salsoul Records", "Prelude Records", "SAM Records"],
-        "artists": ["Larry Levan", "Walter Gibbons", "François Kevorkian", "Tom Moulton", "Patrick Adams",
-                    "Arthur Russell"],
+        "artists": ["Walter Gibbons", "Patrick Adams", "Leroy Burgess", "Boris Midney", "Tee Scott", "John Morales",
+                    "Dinosaur L"],
+        "known": ["Larry Levan", "François Kevorkian", "Tom Moulton", "Arthur Russell"],
     },
 ]
 
@@ -89,7 +106,9 @@ ERAS += [
         "years": "2000–2009",
         "blurb": "Detroit soul, Berlin minimal-deep and London's warm side: the decade house went quietly deep.",
         "labels": ["Mahogani Music", "Freerange Records", "Innervisions", "Get Physical Music", "Mojuba", "Moods & Grooves"],
-        "artists": ["Omar-S", "Jimpster", "Âme", "Dixon", "Henrik Schwarz", "Osunlade", "Kerri Chandler", "Moodymann"],
+        "artists": ["Omar-S", "Fred P.", "DJ Jus-Ed", "DJ Qu", "Levon Vincent", "Move D", "Kai Alcé", "Soulphiction",
+                    "Anton Zap", "Christopher Rau", "Smallpeople"],
+        "known": ["Jimpster", "Âme", "Dixon", "Henrik Schwarz", "Osunlade", "Kerri Chandler", "Moodymann"],
     },
     {
         "key": "lofi",
@@ -98,18 +117,46 @@ ERAS += [
         "blurb": "Tape hiss, drum machines through cheap mixers, and a new generation digging the old way.",
         "labels": ["L.I.E.S.", "Lobster Theremin", "Rhythm Section International", "Shall Not Fade", "Local Talk",
                    "Running Back"],
-        "artists": ["Legowelt", "DJ Seinfeld", "Ross From Friends", "Palms Trax", "Mall Grab", "Chaos In The CBD",
-                    "Kassem Mosse", "Floating Points"],
+        "artists": ["Terekke", "Florian Kupfer", "Delroy Edwards", "DJ Sotofett", "Willie Burns", "Marcos Cabral",
+                    "Borrowed Identity", "Hidden Spheres", "Kassem Mosse", "Legowelt"],
+        "known": ["DJ Seinfeld", "Ross From Friends", "Palms Trax", "Mall Grab", "Chaos In The CBD",
+                  "Floating Points"],
     },
     {
         "key": "tech",
-        "name": "Tech & bass house",
-        "years": "2010–now",
-        "blurb": "Big rooms, rolling bass and the labels that run the summer festivals.",
-        "labels": ["Dirtybird", "Hot Creations", "Toolroom", "Defected", "Solid Grooves Records", "Crosstown Rebels"],
-        "artists": ["Claude VonStroke", "Jamie Jones", "Patrick Topping", "Fisher", "MK", "Mark Knight", "Michael Bibi"],
+        "name": "Minimal & after-hours",
+        "years": "2000–now",
+        "blurb": "Berlin and Bucharest at 8 a.m.: long, stripped-back rollers, mostly on small vinyl runs.",
+        "labels": ["Perlon", "Ifach", "[a:rpia:r]", "Sunday Church"],
+        "artists": ["Baby Ford", "Margaret Dygas", "Nicolas Lutz", "Onur Özer", "Rhadoo", "Petre Inspirescu", "Priku",
+                    "Barac", "Spacetravel", "Melchior Productions Ltd", "Fumiya Tanaka", "Evan Baggs"],
+        "known": [],
     },
 ]
+
+
+ERAS += [
+    {
+        "key": "london",
+        "name": "London tech house",
+        "years": "1994–2004",
+        "blurb": "Wiggle, Swag Records and south London basements: tech house while it was still a secret.",
+        "labels": ["Wiggle", "Eukahouse", "Pagan", "Plastic City"],
+        "artists": ["Terry Francis", "Eddie Richards", "Nathan Coles", "Asad Rizvi", "Pure Science",
+                    "Housey Doingz"],
+        "known": [],
+    },
+]
+
+
+def draw(era: dict, n: int, day: int) -> list[str]:
+    """Today's artists for an era: underground names, plus at most one everybody knows (last, when n > 1)."""
+    import random
+    rnd = random.Random(f"{day}:{era['key']}")
+    deep, known = list(era["artists"]), list(era.get("known") or [])
+    rnd.shuffle(deep); rnd.shuffle(known)
+    famous = known[:1] if n > 1 else []
+    return deep[:n - len(famous)] + famous
 
 
 def era(key: str) -> dict | None:
@@ -208,13 +255,13 @@ GENRES = [
      "labels": ["Trax Records", "Djax-Up-Beats", "Warehouse Records"]},
     {"key": "ghetto", "eras": ["ghetto"], "name": "Ghetto & juke", "dot": "#ff6b2c", "styles": ["Ghetto house", "Juke"],
      "labels": ["Dance Mania", "Relief Records"]},
-    {"key": "tech", "eras": ["tech"], "name": "Tech house", "dot": "#00b3a4", "styles": ["Tech house"],
+    {"key": "tech", "eras": ["london"], "name": "Tech house", "dot": "#00b3a4", "styles": ["Tech house"],
      "labels": ["Dirtybird", "Hot Creations", "Toolroom", "Solid Grooves Records", "Repopulate Mars", "Snatch! Records"]},
     {"key": "lofi", "eras": ["lofi"], "name": "Lo-fi", "dot": "#a1887f", "styles": ["Lo-fi house", "Outsider house"],
      "labels": ["L.I.E.S.", "Lobster Theremin", "Shall Not Fade", "Rhythm Section International", "Local Talk"]},
     {"key": "french", "eras": ["french"], "name": "French filter", "dot": "#3b82f6", "styles": ["French house", "Filter house"],
      "labels": ["Roulé", "Crydamoure", "Versatile Records", "Yellow Productions"]},
-    {"key": "minimal", "eras": [], "name": "Minimal", "dot": "#9e9e9e", "styles": ["Minimal house", "Microhouse"],
+    {"key": "minimal", "eras": ["tech"], "name": "Minimal", "dot": "#9e9e9e", "styles": ["Minimal house", "Microhouse"],
      "labels": ["Perlon", "Mojuba"]},
     {"key": "italo", "eras": ["disco"], "name": "Italo & cosmic", "dot": "#e040fb", "styles": ["Italo disco", "Cosmic disco"], "labels": []},
     {"key": "balearic", "eras": [], "name": "Balearic", "dot": "#26c6da", "styles": ["Balearic"], "labels": ["Running Back"]},

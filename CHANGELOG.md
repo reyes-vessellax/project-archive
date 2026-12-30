@@ -6,9 +6,13 @@ one line changes and this file gets a note.
 
 ## 0.9.39 (2026-12-29) — Discover: better picks
 
+- **More underground.** Era rows draw three lesser-known artists a day and at most one everybody knows, from much
+  longer lists. Style rows put lesser-known artists first and keep two tracks at most by well-known ones (10,000+
+  Deezer followers). For you leaves the well-known ones out when it has others.
+- **New: "London tech house" (1994–2004)** and **"Minimal & after-hours"**, which replaces "Tech & bass house".
 - **Rows draw on the whole search.** Discover kept the first 30 usable results and only then looked for the artist
   or style, so a search with thousands of answers could leave a row with two tracks, or one compilation filling it.
-  It now filters everything found, and tracks several people share come up more often than stray files.
+  It now filters everything found.
 - **One compilation or artist no longer fills the front of a row:** folders and artists take turns.
 - **Names are cleaned up:** "0113 – Desire" shows Moodymann, and "- 689 kbps" or a leading "06" is gone. A file
   that doesn't say who or what it is ("Original Version") is left out, and so is a WAV or FLAC named as an MP3.

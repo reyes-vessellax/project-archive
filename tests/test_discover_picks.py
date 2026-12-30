@@ -88,3 +88,39 @@ def test_records_from_another_time_go_last_in_an_era():
     assert rank("No Way Back", "Club 12 Mix") == 0
     assert rank("French Kiss", "Paul Woolford Edit") == 1 and rank("Unknown") == 1
     assert rank("On & On", "2004 Vocal Remix") == 2 and rank("It's O.K. '97") == 2
+
+
+def test_well_known_artists_go_last_and_only_a_couple_stay():
+    db = FakeEngine({}).db
+    fans = {"Fisher": 89000, "Moodymann": 23000, "Omar-S": 3400}
+    rows = [t("Fisher", "a"), t("Omar-S", "b"), t("Moodymann feat. X", "c"), t("Fisher", "d"), t("Nobody", "e")]
+    out = R.underground(db, rows, lambda a: fans.get(a, 0))
+    assert [x.title for x in out] == ["b", "e", "a", "c"]
+    assert len(R.underground(FakeEngine({}).db, rows, lambda a: None)) == 5      # no answer: nobody is dropped
+
+
+def test_fans_are_remembered_but_no_answer_is_not():
+    db = FakeEngine({}).db
+    assert C.artist_fans(db, "X", lambda a: None) is None
+    assert C.artist_fans(db, "X", lambda a: 7) == 7 and C.artist_fans(db, "X", lambda a: 99) == 7
+
+
+def test_era_draws_lean_underground():
+    from app.core.eras import ERAS, draw
+    for e in ERAS:
+        assert len(set(e["artists"]) | set(e["known"])) == len(e["artists"]) + len(e["known"])
+        for day in range(30):
+            got = draw(e, 4, day)
+            assert len(got) == 4 and sum(a in e["known"] for a in got) <= 1 and got[0] in e["artists"]
+    assert len({tuple(draw(ERAS[0], 4, d)) for d in range(10)}) > 5
+
+
+def test_every_era_artist_is_recognised_in_a_file_name_with_or_without_accents():
+    import unicodedata
+
+    from app.core.eras import ERAS
+    for e in ERAS:
+        for a in e["artists"] + e["known"]:
+            plain = "".join(c for c in unicodedata.normalize("NFKD", a) if not unicodedata.combining(c))
+            for spelt in (a, plain):
+                assert R.by_artist([t(spelt, "x")], a), spelt

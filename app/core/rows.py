@@ -6,7 +6,7 @@ to file there. Every row here is checked against MusicBrainz / Deezer before a t
 - Style rows ("Deep house"): one network search for the style, then each artist must be known for that kind of
   music (MusicBrainz tags / description). An artist MusicBrainz lists as something else is dropped; one it doesn't
   know falls back to Deezer's genres (dance/electronic) plus the path test in crates.dance_only.
-- Era crates ("Chicago jack, 1984-1990"): the hand-picked artists in eras.ERAS, a couple a day, one search per
+- Era crates ("Chicago jack, 1984-1990"): the hand-picked artists in eras.ERAS, a few a day, one search per
   artist keeping only tracks BY that artist; records first released inside the era (MusicBrainz) come first.
 - For you: Deezer's related artists for the artists already in the library, only tracks by those artists.
 
@@ -22,11 +22,12 @@ from collections import Counter
 from ..adapters.base import parse_track
 from . import crates as C
 from ..media.metadata import similar
+from .eras import draw
 from .fuzzy import words
 from .searching import collect
 
 MB = "https://musicbrainz.org/ws/2"
-VERIFY_MAX = 20          # tracks checked per row (each new artist/track is one MusicBrainz call at 1 a second)
+VERIFY_MAX = 28          # tracks checked per row (each new artist/track is one MusicBrainz call at 1 a second)
 TAG_DAYS = 90
 YEAR_DAYS = 365
 
@@ -261,7 +262,7 @@ def era_span(years: str) -> tuple[int, int]:
 
 # ------------------------------------------------------------------------------------------ rows
 def style_row(svc, engine, style: str, owns=lambda a, t: False, cancelled=lambda: False, log=None,
-              use_cache: bool = True, deezer=None):
+              use_cache: bool = True, deezer=None, fans=None):
     """A style crate whose artists are checked: MusicBrainz first, Deezer for artists it doesn't know."""
     key = f"style {style}"
     if use_cache:
@@ -277,7 +278,8 @@ def style_row(svc, engine, style: str, owns=lambda a, t: False, cancelled=lambda
     _forget(svc, res)
     min_kbps = getattr(getattr(svc, "settings", None), "mp3_min_kbps", 320) or 320
     tracks = C.build(res.candidates, owns, min_kbps, style, "style", limit=None)
-    out = tidy(check_style(svc.db, engine, tracks, style, cancelled, deezer), per_artist=3)
+    out = tidy(check_style(svc.db, engine, tracks, style, cancelled, deezer), per_artist=2)
+    out = underground(svc.db, out, fans)
     if out:                     # tracks found = a real answer (the engine calls our own early stop "cancelled")
         C.remember(svc.db, key, out)
     return out
@@ -314,6 +316,22 @@ def check_style(db, engine, tracks, style: str, cancelled=lambda: False, deezer=
             return any(x and re.search(spec, x, re.I) for x in artist_profiles(engine, main_artist(t.artist)))
         confirmed.sort(key=lambda t: not specific(t))
     return confirmed + C.dance_only(db, unknown, cancelled, deezer)
+
+
+def underground(db, tracks, fans=None, keep: int = 2):
+    """Lesser-known artists first; of the well-known ones (Deezer followers), only the first few stay, at the end.
+    An artist Deezer doesn't list, or didn't answer about, counts as lesser known."""
+    big = well_known(db, [t.artist for t in tracks], fans)
+    deep = [t for t in tracks if main_artist(t.artist) not in big]
+    return deep + [t for t in tracks if main_artist(t.artist) in big][:keep]
+
+
+def well_known(db, artists, fans=None) -> set[str]:
+    from concurrent.futures import ThreadPoolExecutor
+    names = list(dict.fromkeys(main_artist(a) for a in artists if main_artist(a)))
+    with ThreadPoolExecutor(4) as ex:
+        counts = list(ex.map(lambda a: C.artist_fans(db, a, fans), names))
+    return {a for a, n in zip(names, counts) if (n or 0) >= C.WELL_KNOWN}
 
 
 def _deezer_says_other(db, artist: str, lookup=None) -> bool:
@@ -358,7 +376,7 @@ def artist_crate(svc, artist: str, owns=lambda a, t: False, cancelled=lambda: Fa
 def by_artist(tracks, artist: str):
     """Only tracks whose main artist IS this artist (a search for "Blaze" also finds "Blaze Ya Dead Homie")."""
     want = _norm(artist)
-    return [t for t in tracks if want and (_norm(main_artist(t.artist)) == want or
+    return [t for t in tracks if want and (_norm(main_artist(t.artist)) == want or _norm(t.artist) == want or
                                            similar(main_artist(t.artist), artist) >= 0.93)]
 
 
@@ -397,10 +415,10 @@ def era_rank(engine, t, lo: int, hi: int) -> int:
 def era_row(svc, engine, era: dict, day: int, owns=lambda a, t: False, cancelled=lambda: False, log=None,
             per_day: int = 2, check_year: bool = True):
     """An era crate: today's artists from the era's list, their tracks only, first released inside the era."""
-    if getattr(svc, "adapter", None) is None and not any(C.remembered(svc.db, f"by {a}") for a in era["artists"]):
+    if getattr(svc, "adapter", None) is None and not any(C.remembered(svc.db, f"by {a}") for a in era["artists"] + list(era.get("known") or [])):
         return None
     lo, hi = era_span(era.get("years", ""))
-    picked = todays(era["artists"], per_day, day, era["key"])
+    picked = draw(era, per_day, day)
     lists = []
     for a in picked:
         if cancelled():
@@ -429,8 +447,9 @@ def daily_order(tracks, day: int, salt: str):
     """A different order each day (so the first screenful changes), lossless still ahead of MP3."""
     tracks = list(tracks)
     rnd = random.Random(f"{day}:{salt}:order")
-    # drawn at random, but a track several people share comes up more often than a stray, oddly named file
-    draw = [rnd.random() ** (1 / max(1, len(t.alts))) for t in tracks]
+    # drawn at random; a second copy counts for a little (a stray is often misnamed), but more never do: favouring
+    # what everyone shares would favour the hits
+    draw = [rnd.random() ** (1 / min(2, max(1, len(t.alts)))) for t in tracks]
     tracks = [tracks[i] for i in sorted(range(len(tracks)), key=lambda i: -draw[i])]
     return sorted(tracks, key=lambda t: 0 if (t.best.extension or "").lower() in C.LOSSLESS else 1)
 
@@ -610,7 +629,7 @@ def for_you_ok(engine, db, artist: str, deezer=None) -> bool:
     return False
 
 
-def for_you_artists(db, day: int, n: int = 3, fetch=None, engine=None, deezer=None,
+def for_you_artists(db, day: int, n: int = 3, fetch=None, engine=None, deezer=None, fans=None,
                     cancelled=lambda: False) -> tuple[list[str], list[str]]:
     """(today's artists to dig, the library artists they came from).
 
@@ -639,6 +658,8 @@ def for_you_artists(db, day: int, n: int = 3, fetch=None, engine=None, deezer=No
         prefetch_profiles(engine, ranked, cancelled)
         prefetch_genres(db, ranked, deezer)
         good = [a for a in ranked if for_you_ok(engine, db, a, deezer)]
+        big = well_known(db, good, fans)
+        good = [a for a in good if main_artist(a) not in big] or good      # the ones you don't already know
         if good:
             pick = todays(good[:12], n, day, "foryou")
             because = list(dict.fromkeys(s for a in pick for s in why.get(a, [])))
