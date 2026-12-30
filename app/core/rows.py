@@ -154,6 +154,17 @@ def _fits(text: str, style: str) -> bool:
     return bool(re.search(WEAK, text, re.I)) and not other
 
 
+_HOUSE_WORD = re.compile(r"house|garage|techno|acid|juke|footwork|ghetto|\bdj\b|club|electro|dance|producer", re.I)
+
+
+def only_disco(engine, artist: str) -> bool:
+    """Known for disco and nothing nearer to house (Ken Laszlo, First Choice): not for a house row. Soul alone is
+    no reason to leave someone out: MusicBrainz files Barbara Tucker under just that."""
+    texts = artist_profiles(engine, main_artist(artist))
+    return (bool(texts) and "" not in texts and any(re.search(r"disco|boogie", x, re.I) for x in texts)
+            and not any(_HOUSE_WORD.search(x) for x in texts))
+
+
 def artist_fits(engine, artist: str, style: str) -> bool | None:
     """True: an artist of that name is known for this kind of music. False: known, only for something else.
     None: MusicBrainz doesn't say (Deezer decides)."""
@@ -297,6 +308,8 @@ def check_style(db, engine, tracks, style: str, cancelled=lambda: False, deezer=
     for t in tracks[:VERIFY_MAX]:
         if cancelled():
             break
+        if style.lower() not in FAMILY and only_disco(engine, t.artist):
+            continue
         fit = artist_fits(engine, t.artist, style)
         if fit is True:
             confirmed.append(t)
@@ -620,6 +633,8 @@ def lb_similar(db, mbid: str, fetch=None) -> list[str]:
 def for_you_ok(engine, db, artist: str, deezer=None) -> bool:
     """A For you artist must be known for house/dance music: MusicBrainz says so (and Deezer doesn't file the
     name under something else), or MusicBrainz doesn't know them and Deezer files them under dance."""
+    if only_disco(engine, artist):
+        return False
     fit = artist_fits(engine, artist, "house")
     g = set(C.artist_genres(db, main_artist(artist), deezer))
     if fit is True:

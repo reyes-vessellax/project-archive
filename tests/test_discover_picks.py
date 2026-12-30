@@ -124,3 +124,18 @@ def test_every_era_artist_is_recognised_in_a_file_name_with_or_without_accents()
             plain = "".join(c for c in unicodedata.normalize("NFKD", a) if not unicodedata.combining(c))
             for spelt in (a, plain):
                 assert R.by_artist([t(spelt, "x")], a), spelt
+
+
+def test_house_only():
+    from app.core.eras import ERAS, GENRES, STYLES
+    from tests.test_rows import mb_artist
+    assert not [n for n in STYLES + [e["name"] for e in ERAS] + [g["name"] for g in GENRES] if "disco" in n.lower()]
+    assert all(g["styles"] and all(k in {e["key"] for e in ERAS} for k in g["eras"]) for g in GENRES)
+    eng = FakeEngine({"Ken%20Laszlo": mb_artist("Ken Laszlo", "italo-disco"),
+                      "Barbara%20Tucker": mb_artist("Barbara Tucker", "soul"),
+                      "Some%20Producer": mb_artist("Some Producer", "disco", "deep house")})
+    assert R.only_disco(eng, "Ken Laszlo")
+    assert not R.only_disco(eng, "Barbara Tucker") and not R.only_disco(eng, "Some Producer") and not R.only_disco(eng, "Nobody")
+    svc = FakeSvc([cand("a", "Ken Laszlo - Tonight", folder="Deep House"), cand("b", "Barbara Tucker - Stay", folder="Deep House")])
+    out = R.style_row(svc, eng, "Deep house", deezer=lambda a: ["Dance", "Disco"])
+    assert [x.artist for x in out] == ["Barbara Tucker"]

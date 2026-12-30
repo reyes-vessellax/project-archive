@@ -9,6 +9,8 @@ one line changes and this file gets a note.
 - **More underground.** Era rows draw three lesser-known artists a day and at most one everybody knows, from much
   longer lists. Style rows put lesser-known artists first and keep two tracks at most by well-known ones (10,000+
   Deezer followers). For you leaves the well-known ones out when it has others.
+- **House only.** "Disco roots", "Disco edit" and "Italo disco" are gone, and artists known only for disco no longer
+  get into the house rows or For you.
 - **New: "London tech house" (1994–2004)** and **"Minimal & after-hours"**, which replaces "Tech & bass house".
 - **Rows draw on the whole search.** Discover kept the first 30 usable results and only then looked for the artist
   or style, so a search with thousands of answers could leave a row with two tracks, or one compilation filling it.

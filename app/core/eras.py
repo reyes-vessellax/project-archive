@@ -86,16 +86,6 @@ ERAS = [
         "artists": ["Pépé Bradock", "Château Flight", "Trankilou", "I:Cube", "Motorbass", "Le Knight Club"],
         "known": ["Daft Punk", "Thomas Bangalter", "Alan Braxe", "DJ Falcon", "Cassius", "Étienne de Crécy"],
     },
-    {
-        "key": "disco",
-        "name": "Disco roots",
-        "years": "1976–1985",
-        "blurb": "Before house: the 12\" mixes the Warehouse and the Garage were built on.",
-        "labels": ["West End Records", "Salsoul Records", "Prelude Records", "SAM Records"],
-        "artists": ["Walter Gibbons", "Patrick Adams", "Leroy Burgess", "Boris Midney", "Tee Scott", "John Morales",
-                    "Dinosaur L"],
-        "known": ["Larry Levan", "François Kevorkian", "Tom Moulton", "Arthur Russell"],
-    },
 ]
 
 
@@ -213,17 +203,16 @@ STYLE_NOTES = {
     "Garage house": "New York and Jersey soul: gospel vocals, organ stabs, swing.",
     "Detroit house": "Soul through machines: slow, dusty, heavy.",
     "Soulful house": "Big vocals and warm keys for the peak of the night.",
-    "Disco edit": "Old disco, re-cut for the floor: longer intros, harder kicks.",
     "Tech house": "Tight grooves and rolling bass, built to mix for hours.",
     "Ghetto house": "Dance Mania at full speed, built for the footwork circle.",
     "Lo-fi house": "Dusty, tape-warm, a little broken on purpose.",
     "French house": "Filtered disco loops and that Paris pump.",
     "Minimal house": "Less is more: clicks, space and a groove that won't quit.",
-    "Italo disco": "Synths, drum machines and big Euro melodies.",
 }
 
-STYLES = ["Deep house", "Chicago house", "Acid house", "Garage house", "Detroit house", "Soulful house", "Disco edit",
-          "Tech house", "Ghetto house", "Lo-fi house", "French house", "Minimal house", "Italo disco"]
+# House only (Reyes, Dec 2026): no disco, disco edits or italo.
+STYLES = ["Deep house", "Chicago house", "Acid house", "Garage house", "Detroit house", "Soulful house",
+          "Tech house", "Ghetto house", "Lo-fi house", "French house", "Minimal house"]
 
 
 def todays_labels(day_ordinal: int, n: int = 8) -> list[str]:
@@ -249,8 +238,6 @@ GENRES = [
                 "Movin' Records"]},
     {"key": "soulful", "eras": ["deep00s"], "name": "Soulful", "dot": "#f2994a", "styles": ["Soulful house"],
      "labels": ["Defected", "King Street Sounds", "Spiritual Life Music", "Ibadan Records", "Glitterbox Recordings"]},
-    {"key": "disco", "eras": ["disco"], "name": "Disco & edits", "dot": "#ff4fa3", "styles": ["Disco edit", "Nu disco"],
-     "labels": ["Salsoul Records", "West End Records", "Prelude Records", "Glitterbox Recordings", "Razor-N-Tape"]},
     {"key": "acid", "eras": ["acid"], "name": "Acid", "dot": "#b5e61d", "styles": ["Acid house"],
      "labels": ["Trax Records", "Djax-Up-Beats", "Warehouse Records"]},
     {"key": "ghetto", "eras": ["ghetto"], "name": "Ghetto & juke", "dot": "#ff6b2c", "styles": ["Ghetto house", "Juke"],
@@ -263,8 +250,6 @@ GENRES = [
      "labels": ["Roulé", "Crydamoure", "Versatile Records", "Yellow Productions"]},
     {"key": "minimal", "eras": ["tech"], "name": "Minimal", "dot": "#9e9e9e", "styles": ["Minimal house", "Microhouse"],
      "labels": ["Perlon", "Mojuba"]},
-    {"key": "italo", "eras": ["disco"], "name": "Italo & cosmic", "dot": "#e040fb", "styles": ["Italo disco", "Cosmic disco"], "labels": []},
-    {"key": "balearic", "eras": [], "name": "Balearic", "dot": "#26c6da", "styles": ["Balearic"], "labels": ["Running Back"]},
 ]
 
 
