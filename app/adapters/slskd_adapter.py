@@ -17,14 +17,16 @@ import json
 import os
 import re
 import threading
+import time
 import uuid
 from pathlib import Path
 from urllib import parse
 
 from ..core.safety import clean_text, safe_filename
-from .base import Candidate, ConnectorError, ConnectorStatus, SearchResult, SourceAdapter, Transfer, parse_track
+from .base import Candidate, ConnectorError, ConnectorStatus, SearchResult, SourceAdapter, SourceRefused, Transfer, parse_track
 
 API = "/api/v0"
+RESULTS_LATE_S = 3.0                 # how long to wait for a finished search's results to become readable
 MAX_BODY = 64 * 1024 * 1024          # never read more than this from the client
 
 
@@ -121,7 +123,9 @@ class SlskdAdapter(SourceAdapter):
         if status == 404:
             raise ConnectorError(f"The engine doesn't know that item ({method} {path}).")
         if status >= 400:
-            raise ConnectorError(f"The engine answered with an error ({status}).")
+            err = ConnectorError(f"The engine answered with an error ({status}).")
+            err.status = status
+            raise err
         if not raw:
             return None
         try:
@@ -190,6 +194,12 @@ class SlskdAdapter(SourceAdapter):
         rows = meta.get("responses") or []
         if not rows and finished:
             rows = self._call("GET", f"/searches/{search_id}/responses") or []
+            # A very popular search ends at the file limit, and the engine says "Completed" a moment before the
+            # results can be read: 20,000 files counted, none returned. Ask again until they're there.
+            t_end = time.monotonic() + RESULTS_LATE_S
+            while not rows and (_int(meta.get("fileCount")) or 0) > 0 and time.monotonic() < t_end:
+                time.sleep(0.25)
+                rows = self._call("GET", f"/searches/{search_id}/responses") or []
         cands = []
         for r in rows:
             user = str(r.get("username") or "")
@@ -222,7 +232,16 @@ class SlskdAdapter(SourceAdapter):
         if candidate.locked:
             raise ConnectorError("That peer has locked this file; it can't be requested.")
         user = parse.quote(candidate.user, safe="")
-        self._call("POST", f"/transfers/downloads/{user}", [{"filename": candidate.remote_path, "size": candidate.size}])
+        try:
+            self._call("POST", f"/transfers/downloads/{user}", [{"filename": candidate.remote_path, "size": candidate.size}])
+        except ConnectorError as e:
+            late = isinstance(e.__cause__, TimeoutError)
+            t = self._find_transfer(candidate.user, candidate.remote_path) if late else None   # it may have landed after all
+            if t is not None:
+                return t
+            if late or e.status >= 500:                  # the engine passes on "user is offline" as a 500
+                raise SourceRefused("The person sharing this file isn't answering.") from e
+            raise
         t = self._find_transfer(candidate.user, candidate.remote_path)
         if t is None:
             raise ConnectorError("The download was accepted but isn't listed yet. Try again in a moment.")

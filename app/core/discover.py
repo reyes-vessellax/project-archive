@@ -99,11 +99,12 @@ class Entity:
 
 # ------------------------------------------------------------------------------------------ the engine
 class Discover:
-    def __init__(self, db, fetch: Fetch | None = None, sleep=time.sleep, clock=time.monotonic):
+    def __init__(self, db, fetch: Fetch | None = None, sleep=None, clock=time.monotonic):
         from ..media.metadata import http_get
         self.db = db
         self.fetch = fetch or (lambda url, timeout=10.0: http_get(url, timeout))
-        self.sleep, self.clock = sleep, clock
+        self._quit = threading.Event()             # set when the app closes: nobody waits for a slow lookup then
+        self.sleep, self.clock = sleep or self._quit.wait, clock
         self._last = {"mb": 0.0, "discogs": 0.0}
         self._lock = threading.Lock()
         self._lib = None                       # (jobs_version, LibraryIndex)
@@ -120,6 +121,8 @@ class Discover:
                 pass
         data = None
         for attempt in range(6):
+            if self._quit.is_set():
+                raise RuntimeError("closing")
             with self._lock:                   # take the next slot for this host; wait for it outside the lock
                 now = self.clock()
                 at = max(now, self._last[host] + _GAP[host])

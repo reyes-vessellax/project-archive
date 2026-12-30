@@ -16,11 +16,13 @@ import re
 import shutil
 import threading
 import uuid
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
-from ..adapters.base import Candidate, ConnectorError, ConnectorStatus, SearchResult, SourceAdapter, Transfer
+from ..adapters.base import (Candidate, ConnectorError, ConnectorStatus, SearchResult, SourceAdapter, SourceRefused,
+                             Transfer)
 from ..config import APP_NAME, Settings, data_dir
 from ..storage.db import Database
 from . import jobs as J
@@ -46,6 +48,12 @@ class PreviewBusy(ActionBlocked):
     went to someone else since the search). The window marks the copy as busy and tries another one."""
 
 
+class PreviewTaken(ActionBlocked):
+    """Someone pressed play, so a background preview didn't run. Says nothing about the copy itself."""
+
+
+OTHER_COPIES = 5                    # how many other people's copies of a track a download can fall back on
+STUCK_S = 90.0                      # in a sharer's line this long while someone else has the same track: ask them
 MAX_DOWNLOAD_RETRIES = 2            # the engine already makes 3 attempts of its own per request
 RETRY_WAIT_S = (15, 45)
 
@@ -100,6 +108,9 @@ class ArchiveService:
             _log_problem("prune cache", e)
         from .searching import Budget
         self.search_budget = Budget()     # one bucket: the user's searches, Batch and the Wishlist
+        self.dead_sources: set[str] = set()            # people who wouldn't send a file since the app opened
+        self._line_since: dict[str, float] = {}        # job -> when we joined that sharer's line
+        self._given_up: list[str] = []                 # messages for the window (take_given_up)
         self._pv_lock, self._pv_bg_cancel = threading.Lock(), False     # one preview at a time; yours wins
         # A preview finds its partial file by name, so it must never share a name with a real download: the
         # name being previewed, the names about to be requested, and a flag asking the preview to step aside.
@@ -458,12 +469,13 @@ class ArchiveService:
         return frozenset(found)
 
     def snippet_preview(self, cand: Candidate, seconds: float = 20.0, should_stop=lambda: False,
-                        progress=lambda msg: None, timeout_s: float = 60.0, background: bool = False) -> tuple[Path, float]:
+                        progress=lambda msg: None, timeout_s: float = 60.0, background: bool = False,
+                        first_byte_s: float | None = None) -> tuple[Path, float]:
         """One preview at a time. A preview you asked for always wins: a background one (Spin loading its next
         track) steps aside the moment you press play somewhere."""
         if background:
             if not self._pv_lock.acquire(blocking=False):
-                raise ActionBlocked("Another preview is playing.")
+                raise PreviewTaken("Another preview is playing.")
             stop = lambda: should_stop() or self._pv_bg_cancel
         else:
             self._pv_bg_cancel = True
@@ -471,12 +483,17 @@ class ArchiveService:
             self._pv_bg_cancel = False
             stop = should_stop
         try:
-            return self._snippet_preview(cand, seconds, stop, progress, timeout_s)
+            return self._snippet_preview(cand, seconds, stop, progress, timeout_s, first_byte_s)
+        except ActionBlocked as e:
+            if background and self._pv_bg_cancel:
+                raise PreviewTaken(str(e)) from e
+            raise
         finally:
             self._pv_lock.release()
 
     def _snippet_preview(self, cand: Candidate, seconds: float = 20.0, should_stop=lambda: False,
-                         progress=lambda msg: None, timeout_s: float = 60.0) -> tuple[Path, float]:
+                         progress=lambda msg: None, timeout_s: float = 60.0,
+                         first_byte_s: float | None = None) -> tuple[Path, float]:
         """Hear ~20 seconds from somewhere in the middle of a track WITHOUT downloading it.
 
         The engine resumes a partial download from where the partial file ends, so: fetch the first few KB
@@ -503,7 +520,8 @@ class ArchiveService:
                 raise ActionBlocked("A file with this name is downloading right now. It plays in full once it's checked.")
             self._pv_name, self._pv_yield = name, False
         try:
-            return self._snippet_preview_named(cand, name, seconds, should_stop, progress, timeout_s, length, start)
+            return self._snippet_preview_named(cand, name, seconds, should_stop, progress, timeout_s, length, start,
+                                               first_byte_s)
         finally:
             with self._names_lock:
                 self._pv_name, self._pv_yield = None, False
@@ -536,7 +554,8 @@ class ArchiveService:
                 self._dl_pending.pop(name, None)
 
     def _snippet_preview_named(self, cand: Candidate, name: str, seconds: float, should_stop, progress,
-                               timeout_s: float, length: float, start: float) -> tuple[Path, float]:
+                               timeout_s: float, length: float, start: float,
+                               first_byte_s: float | None = None) -> tuple[Path, float]:
         import time as _time
         from ..media.tools import find_tool, run
         from . import preview as pv
@@ -594,7 +613,7 @@ class ArchiveService:
         def fetch(target: int, label: str) -> Path:
             """Ask for the file and wait until the partial holds `target` bytes (or the whole file came)."""
             t = adapter.request_download(cand)
-            queued_since = None
+            queued_since, asked = None, _time.monotonic()
             try:
                 while True:
                     if should_stop():
@@ -629,6 +648,8 @@ class ArchiveService:
                     have = part.stat().st_size if part is not None and part.exists() else 0
                     if part is not None and (have >= target or st.done):
                         return part
+                    if first_byte_s and not have and _time.monotonic() - asked > first_byte_s:
+                        raise ActionBlocked("That sharer isn't answering. Try another copy.")
                     progress(f"{label}… {min(99, int(100 * have / max(target, 1)))}%")
                     _time.sleep(0.2)
             finally:
@@ -690,18 +711,21 @@ class ArchiveService:
             if ledger.exists() and all(not p.exists() for p in seen):
                 ledger.unlink(missing_ok=True)
 
-    def request_download(self, cand: Candidate, playlist: str = "", origin: str = "", info: dict | None = None) -> dict:
+    def request_download(self, cand: Candidate, playlist: str = "", origin: str = "", info: dict | None = None,
+                         alts: list[Candidate] | None = None) -> dict:
         """User picked a search result: ask the client to download it and track it as a QUEUED job.
+        alts: other people's copies of the same track, asked in turn if this one won't send.
         origin="discover": Discover dug it ahead; it stays out of the Queue until it's on the shelf."""
         adapter = self._adapter_or_block()
         rname = _remote_name(cand.remote_path)
         self._make_way_for_download(rname)                 # a same-named preview would take this file for its own
         try:
-            return self._request_download(adapter, cand, playlist, origin, info)
+            return self._request_download(adapter, cand, playlist, origin, info, alts)
         finally:
             self._download_requested(rname)
 
-    def _request_download(self, adapter, cand: Candidate, playlist: str, origin: str, info: dict | None) -> dict:
+    def _request_download(self, adapter, cand: Candidate, playlist: str, origin: str, info: dict | None,
+                          alts: list[Candidate] | None = None) -> dict:
         with self._lock:
             if self.db.find_remote(cand.user, cand.remote_path, tuple(J.NON_FINAL)):
                 raise ActionBlocked("That file is already in your queue.")
@@ -713,6 +737,9 @@ class ArchiveService:
                 raise ActionBlocked(f".{cand.extension or '(none)'} files aren't accepted.")
             if looks_like_ad_bot(cand.user):
                 raise ActionBlocked("That source is a shop's advertising account; it never sends files.")
+            others = [asdict(c) for c in alts or [] if c.user != cand.user][:OTHER_COPIES]
+            if others:
+                info = {**(info or {}), "alts": others}
             job_id = str(uuid.uuid4())
             expires = (datetime.now(timezone.utc) + timedelta(hours=s.retention_hours)).isoformat(timespec="seconds")
             self.db.insert_job(id=job_id, source_kind=cand.source_kind, source_path=None, original_name=name,
@@ -722,12 +749,87 @@ class ArchiveService:
                                discover_json=json.dumps(info) if info else None)
         try:
             t = adapter.request_download(cand)
+        except SourceRefused as e:
+            if self._next_copy(self.db.job(job_id)):
+                return self.db.job(job_id)
+            raise ActionBlocked(self._give_up(self.db.job(job_id), str(e), tell=False)) from e
         except ConnectorError as e:
             self.db.update_job(job_id, state=J.ERROR, message=f"Download request failed: {e}")
             raise ActionBlocked(str(e)) from e
         self.db.update_job(job_id, transfer_id=t.transfer_id, message=t.state or "Queued")
         self.db.event(job_id, "requested", f"{cand.user}: {cand.display_name}")
         return self.db.job(job_id)
+
+    def _next_copy(self, job: dict | None) -> bool:
+        """The person we asked won't send it: ask the next one sharing the same track. False when nobody's left."""
+        if not job or not job.get("remote_user") or not self.adapter_logged_in():
+            return False                                    # offline ourselves: that's no fault of the sharer
+        try:
+            info = json.loads(job.get("discover_json") or "{}")
+        except ValueError:
+            info = {}
+        alts = info.get("alts") or []
+        if alts:
+            self.dead_sources.add(job["remote_user"])
+        while alts:
+            cand = Candidate(**alts.pop(0))
+            info["alts"] = alts
+            s = self.settings
+            if (cand.user in self.dead_sources or cand.locked or looks_like_ad_bot(cand.user)
+                    or cand.size > s.max_file_mb * 1024 * 1024
+                    or cand.extension.lower() not in {e.lower().lstrip(".") for e in s.extensions}
+                    or self.db.find_remote(cand.user, cand.remote_path, tuple(J.NON_FINAL))):
+                continue
+            rname = _remote_name(cand.remote_path)
+            self._make_way_for_download(rname)
+            try:
+                t = self.adapter.request_download(cand)
+            except SourceRefused:
+                self.dead_sources.add(cand.user); continue
+            except ConnectorError:
+                return False
+            finally:
+                self._download_requested(rname)
+            with self._lock:
+                now = self.db.job(job["id"])
+                if now["state"] == J.QUEUED:
+                    self.db.update_job(job["id"], remote_user=cand.user, remote_path=cand.remote_path,
+                                       remote_size=cand.size, original_name=safe_filename(cand.display_name or "track"),
+                                       transfer_id=t.transfer_id, retries=0, retry_at=None, progress=0.0,
+                                       message=t.state or "Queued", discover_json=json.dumps(info))
+                    self.db.event(job["id"], "other_copy", f"{job['remote_user']} -> {cand.user}")
+                    self._line_since.pop(job["id"], None)
+                    return True
+            self.adapter.cancel(t)                              # cancelled by the user while we were asking
+            return True
+        return False
+
+    def _give_up(self, job: dict, why: str, tell: bool = True) -> str:
+        """Nobody will send this track. It leaves the Queue (a Retry button there would only fail again) and the
+        user is told once. When it's our own connection that's down, it stays, so it can be retried."""
+        self._line_since.pop(job["id"], None)
+        ours = not self.adapter_logged_in()
+        if not ours and job.get("remote_user"):
+            self.dead_sources.add(job["remote_user"])
+        self.db.update_job(job["id"], state=J.ERROR, message=why, hidden=0 if ours else 1)
+        msg = why if ours else (f"“{Path(job['original_name']).stem}” can't be downloaded right now: nobody sharing it is "
+                                "answering. It's been taken off your queue.")
+        if tell and not ours:
+            self._given_up.append(msg)
+        return msg
+
+    def take_given_up(self) -> list[str]:
+        """Messages about downloads that were given up on since the last call."""
+        out, self._given_up = self._given_up, []
+        return out
+
+    def _stuck_in_line(self, job: dict, state: str) -> bool:
+        """Waiting in someone's line for STUCK_S while other people have the same track."""
+        import time as _time
+        if "Remotely" not in (state or "") or '"alts": [{' not in (job.get("discover_json") or ""):
+            self._line_since.pop(job["id"], None)
+            return False
+        return _time.monotonic() - self._line_since.setdefault(job["id"], _time.monotonic()) > STUCK_S
 
     def poll_downloads(self) -> list[dict]:
         """Update progress of every queued download; move finished ones into quarantine.
@@ -755,6 +857,8 @@ class ArchiveService:
             elif t.failed:
                 self.adapter.forget(t)
                 tries = int(job.get("retries") or 0)
+                if self._next_copy(job):
+                    continue
                 if "TimedOut" in (t.state or "") and tries < MAX_DOWNLOAD_RETRIES:
                     # the peer never got the transfer going; usually transient, so try again after a pause
                     wait = RETRY_WAIT_S[min(tries, len(RETRY_WAIT_S) - 1)]
@@ -763,7 +867,14 @@ class ArchiveService:
                                        message=f"No answer from the source. Retrying in {wait} s ({tries + 1} of {MAX_DOWNLOAD_RETRIES})…")
                     self.db.event(job["id"], "retry_scheduled", t.state or "")
                 else:
-                    self.db.update_job(job["id"], state=J.ERROR, message=f"Download failed: {t.state}")
+                    self._give_up(job, f"Download failed: {t.state}")
+            elif self._stuck_in_line(job, t.state):
+                self.adapter.cancel(t)
+                self.db.update_job(job["id"], transfer_id=None, message="Trying another copy…")
+                if not self._next_copy(job):                    # the others are gone too: back in the first line
+                    self._line_since.pop(job["id"], None)
+                    self.db.update_job(job["id"], discover_json=None)
+                    self._rerequest(self.db.job(job["id"]))
             else:
                 self.db.update_job(job["id"], progress=t.percent, message=t.state)
         # jobs waiting to be re-requested
@@ -781,11 +892,15 @@ class ArchiveService:
             t = self.adapter.request_download(cand)
             self.db.update_job(job["id"], transfer_id=t.transfer_id, retry_at=None, message=t.state or "Requested again")
             self.db.event(job["id"], "requested_again", str(job.get("retries") or 0))
+        except SourceRefused as e:
+            if not self._next_copy(job):
+                self._give_up(job, str(e))
         except ConnectorError as e:
             self.db.update_job(job["id"], state=J.ERROR, message=f"Download request failed: {e}")
 
     def retry_download(self, job_id: str) -> dict:
-        """Ask the same source again, right now (the review page's Retry download)."""
+        """Get this track after all (the review page's Retry download): the same person first, then anyone else
+        with a ready copy, searched for fresh. If nobody has one, it leaves the Queue."""
         job = self.db.job(job_id)
         if not job or not job.get("remote_user"):
             raise ActionBlocked("This track didn't come from the network, so there is nothing to retry.")
@@ -799,8 +914,35 @@ class ArchiveService:
                 pass
         self.db.update_job(job_id, state=J.QUEUED, transfer_id=None, retry_at=None, progress=0.0, hidden=0,
                            retries=int(job.get("retries") or 0), message="Asking the source again…")
-        self._rerequest(self.db.job(job_id))
+        job = self.db.job(job_id)
+        cand = Candidate(source_kind=job["source_kind"], user=job["remote_user"], remote_path=job["remote_path"],
+                         size=job["remote_size"] or 0, display_name=job["original_name"])
+        try:
+            t = self.adapter.request_download(cand)
+            self.db.update_job(job_id, transfer_id=t.transfer_id, message=t.state or "Requested again")
+        except SourceRefused as e:
+            self.db.update_job(job_id, message="Looking for another copy…",
+                               discover_json=json.dumps({"alts": [asdict(c) for c in self._search_copies(job)]}))
+            if not self._next_copy(self.db.job(job_id)):
+                raise ActionBlocked(self._give_up(self.db.job(job_id), str(e), tell=False)) from e
+        except ConnectorError as e:
+            self.db.update_job(job_id, state=J.ERROR, message=f"Download request failed: {e}")
+            raise ActionBlocked(str(e)) from e
         return self.db.job(job_id)
+
+    def _search_copies(self, job: dict) -> list[Candidate]:
+        """Other people's ready copies of a job's track (one network search); [] when the name says too little."""
+        from ..adapters.base import parse_track
+        from .discover_avail import find_copy
+        artist, title, mix = parse_track(job["original_name"])
+        if not artist or not title:
+            return []
+        try:
+            found = find_copy(self, artist, [f"{title} ({mix})" if mix else title])
+        except Exception as e:
+            _log_problem("look for another copy", e)
+            return []
+        return [c for c in (found[2] if found else []) if c.user != job["remote_user"]]
 
     def cancel(self, job_id: str) -> None:
         with self._lock:

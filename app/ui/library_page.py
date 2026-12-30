@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, QUrl, Qt, Signal
+from PySide6.QtCore import QEvent, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPixmap
 from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHeaderView, QLabel, QLineEdit, QTreeWidget, QTreeWidgetItem, QWidget
 from ..media.musical import compatible_keys
@@ -126,6 +126,8 @@ class LibraryPage(QWidget):
             self.tree.setColumnWidth(i, w)
         self.tree.sortByColumn(self.C_ADDED, Qt.DescendingOrder)
         self.tree.itemSelectionChanged.connect(self._selection)
+        self.tree.setExpandsOnDoubleClick(False)            # only we open and close rows: Qt folding one itself left
+        self.tree.viewport().installEventFilter(self)        # it closed on screen while we still thought it open
         smooth(self.tree)
         self.tree.itemClicked.connect(self._clicked)
         self.tree.itemDoubleClicked.connect(lambda *_: self._reveal())
@@ -361,13 +363,22 @@ class LibraryPage(QWidget):
         else:
             self._collapse()
 
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.MouseButtonPress:
+            self._just_expanded = False                      # set again if THIS press opens a row
+        return super().eventFilter(obj, ev)
+
     def _clicked(self, item, _col):
-        # clicking the row that's already open closes the drop-down (selection changes arrive before clicks)
-        if self._just_expanded:
+        """A click on a closed row opens it, on the open one closes it, whatever was selected before."""
+        if self._just_expanded:                              # this same press already opened it (selection comes first)
             self._just_expanded = False
             return
-        if self._open_id and item.data(0, Qt.UserRole) == self._open_id and self.panel is not None:
-            self._collapse(); self.tree.clearSelection()
+        if item.data(0, Qt.UserRole) is None:
+            return                                           # the drop-down's own row
+        if self._open_id == item.data(0, Qt.UserRole) and self.panel is not None:
+            self._collapse()
+        else:
+            self._expand(item); self._just_expanded = False
 
     def _build_panel(self) -> QFrame:
         panel = QFrame(); panel.setObjectName("dropcard")
@@ -513,6 +524,8 @@ class LibraryPage(QWidget):
         self._park_panel()
         self._open_id = None
         self._just_expanded = False
+        # a closed row left selected swallowed the next click on it: nothing changed, so nothing opened
+        self.tree.blockSignals(True); self.tree.clearSelection(); self.tree.blockSignals(False)
 
     def _expand(self, it):
         job_id = it.data(0, Qt.UserRole)

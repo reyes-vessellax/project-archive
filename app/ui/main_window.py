@@ -229,7 +229,7 @@ class MainWindow(QMainWindow):
         self.searchp.pick.connect(self._pick_candidate)
         self.discover.preview.connect(lambda c: self._preview_from(self.discover, c))
         self.discover.stop_preview.connect(self._stop_preview)
-        self.discover.pick.connect(self._pick_candidate)
+        self.discover.pick.connect(lambda c: self._pick_candidate(c, self.discover.other_copies(c)))
         finder = self.discover.finder
         self.discover.find.connect(self._discover_find)
         finder.search.connect(lambda q: self._search(q, page=finder))
@@ -729,6 +729,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, e):
         self._batch_stop_flag = True
         self._closing = True
+        self.discover.shutdown()
         try:
             from .player import Player
             Player.get().stop()                      # let go of the clip so it can be deleted
@@ -1232,9 +1233,12 @@ class MainWindow(QMainWindow):
             self.signals.staged.emit(new["id"])
         self.io.start(Task(work, self.signals))
 
-    def _pick_candidate(self, cand: Candidate):
+    def _pick_candidate(self, cand: Candidate, alts=None):
         def work():
-            job = self.svc.request_download(cand)
+            try:
+                job = self.svc.request_download(cand, alts=alts)
+            except ActionBlocked as e:
+                self.signals.notice.emit(f"GAVE_UP {e}"); return
             self.signals.done.emit(job["id"])
         self.io.start(Task(work, self.signals))
         self.statusBar().showMessage(f"Requested “{cand.title or cand.display_name}”. It goes to quarantine first.", 6000)
@@ -1327,6 +1331,8 @@ class MainWindow(QMainWindow):
                 self.signals.done.emit("")
             for job in jobs:
                 self.signals.staged.emit(job["id"])
+            for msg in self.svc.take_given_up():
+                self.signals.notice.emit(f"GAVE_UP {msg}")
         self.io.start(Task(work, self.signals))
 
     # ---------------------------------------------------------------- analysis
@@ -1358,13 +1364,14 @@ class MainWindow(QMainWindow):
 
     def _retry_download(self, job_id: str):
         self.review.set_busy(True)
+        self.statusBar().showMessage("Asking again, then looking for another copy if that doesn't work…", 20000)
 
         def work():
             try:
                 self.svc.retry_download(job_id)
-                self.signals.notice.emit("Asked the source again.")
+                self.signals.notice.emit("Downloading it now. It's checked when it arrives.")
             except ActionBlocked as e:
-                self.signals.notice.emit(str(e))
+                self.signals.notice.emit(f"GAVE_UP {e}")
             finally:
                 self.signals.done.emit(job_id)
         self.io.start(Task(work, self.signals))
@@ -1466,6 +1473,12 @@ class MainWindow(QMainWindow):
                               stop_after_s=21)
             self._pv_page.set_preview_state("playing", "Playing a preview from the middle. Nothing was kept; press Check this file to download it.")
             return
+        if message.startswith("GAVE_UP "):                  # nobody will send it: off the Queue and off Discover
+            message = message.split(" ", 1)[1]
+            self.discover.drop_dead()
+            for jid in [self.selected] if self.selected else []:
+                self._after_decision(jid)
+            self.refresh()
         if message.startswith("UPDATE_READY "):
             self.topbar.set_update(f"Update to {message.split()[1]} · restart")
             return
