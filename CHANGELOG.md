@@ -4,6 +4,17 @@ All notable changes to DigMart (formerly Pied Piper, DEADWAX, Project Archive). 
 The product name is the `APP_NAME` constant in `app/config.py`; when the final name is chosen, that
 one line changes and this file gets a note.
 
+## 0.9.39 (2026-12-29) — Discover: better picks
+
+- **Rows draw on the whole search.** Discover kept the first 30 usable results and only then looked for the artist
+  or style, so a search with thousands of answers could leave a row with two tracks, or one compilation filling it.
+  It now filters everything found, and tracks several people share come up more often than stray files.
+- **One compilation or artist no longer fills the front of a row:** folders and artists take turns.
+- **Names are cleaned up:** "0113 – Desire" shows Moodymann, and "- 689 kbps" or a leading "06" is gone. A file
+  that doesn't say who or what it is ("Original Version") is left out, and so is a WAV or FLAC named as an MP3.
+- **The same song under two spellings shows once** ("Let The Music (Use You)" / "Let the music use you").
+- **Era rows:** originals first, then later remixes and edits, then records known to be from another time.
+
 ## 0.9.38 (2026-12-28) — sound checks that catch more
 
 - **Quiet tracks get a note.** Anything under -14 LUFS says how much quieter it is than a modern club track. Older
